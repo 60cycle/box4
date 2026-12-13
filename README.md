@@ -65,6 +65,7 @@ The pedal's face is drawn by the system's web view: WebView2 on Windows (part of
    - **Input** (top bar; click to change). Stereo in, stereo out, as on the pedal.
      - **Auto** (the default): a signal on one input side only, such as a guitar on the left channel, plays on both sides, as with one cable in the pedal's Left/Mono input. A side counts as empty when it stays below -80 dB for half a second; as soon as both sides play, they stay apart. Nothing is ever taken away from a stereo input.
      - **Stereo**: left and right always stay apart, as they come.
+   - **Levels**: with the effect on, the DL4 and MM4 play the dry signal about 5 dB below the bypassed level, even with Mix fully down, as the real pedals do. Their firmware sets the dry level this way, and many owners mod their pedals to make it up. The FM4 plays the dry signal at full level. The DL4's Tube Echo, Tape Echo and Sweep Echo also compress loud signals, as their firmware models it. Line-level sources such as synths lose more on those three: turn them down going into Box4 and make up the level after it.
 
 Each pedal keeps its own settings. When you switch to another pedal and back, the selector, the knobs and the lit preset are as you left them, whether you stored them in a preset or not. The presets stored on each pedal are kept as well.
 
