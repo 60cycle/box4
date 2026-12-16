@@ -120,7 +120,7 @@ The results are in `plugin/build/FW4_artefacts/Release/`: the VST3 and the stand
 ## Legal
 
 - **License:** Copyright © 2026 Patrick Demichiel. The code here is free software under the GNU General Public License, version 3 or later ([LICENSE](LICENSE)). A built plugin also contains JUCE 8 (AGPLv3) and dsp56300 (GPLv3), so binaries are distributed as a whole under the GNU Affero General Public License, version 3 ([LICENSE-AGPL-3.0](LICENSE-AGPL-3.0)). There is no warranty.
-- **Source code:** https://github.com/patrickiel/box4. The changes made to dsp56300 are in `sim/patches/`.
+- **Source code:** https://github.com/60cycle/box4. The changes made to dsp56300 are in `sim/patches/`.
 - **Third-party components:** listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). If you pass a binary on, include its `licenses` folder; `plugin/collect-licenses.sh <folder>` creates it.
 - **Firmware:** none is included or downloaded. The firmware is © its owner; use an image read from a pedal you own.
 - **Trademarks:** Line 6, DL4, MM4 and FM4 are trademarks of Yamaha Guitar Group, Inc., named here only to say which firmware the plugin runs. Box4 is an independent project, not affiliated with or endorsed by Yamaha Guitar Group or Line 6. VST is a registered trademark of Steinberg Media Technologies GmbH.

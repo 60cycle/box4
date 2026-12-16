@@ -4,14 +4,14 @@
     {
       "label": "$(github) Repo",
       "type": "shell",
-      "command": "xdg-open 'https://github.com/patrickiel/box4'",
+      "command": "xdg-open 'https://github.com/60cycle/box4'",
       "problemMatcher": [],
       "icon": { "id": "github", "color": "terminal.ansiWhite" }
     },
     {
       "label": "$(play-circle) Actions",
       "type": "shell",
-      "command": "xdg-open 'https://github.com/patrickiel/box4/actions'",
+      "command": "xdg-open 'https://github.com/60cycle/box4/actions'",
       "problemMatcher": [],
       "icon": { "id": "play-circle", "color": "terminal.ansiWhite" }
     }

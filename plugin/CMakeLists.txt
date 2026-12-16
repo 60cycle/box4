@@ -31,7 +31,7 @@ target_include_directories(fw4core PUBLIC ${SIM_DIR} ${THIRD_PARTY}/dsp56300/sou
 target_link_libraries(fw4core PUBLIC dsp56kEmu)
 
 juce_add_plugin(FW4
-	COMPANY_NAME "patrickiel"
+	COMPANY_NAME "60cycle"
 	PLUGIN_MANUFACTURER_CODE Fw4x
 	PLUGIN_CODE Fw4p
 	PRODUCT_NAME "Box4"
