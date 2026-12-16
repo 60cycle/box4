@@ -44,6 +44,10 @@ juce_add_plugin(FW4
 	COPY_PLUGIN_AFTER_BUILD FALSE
 	NEEDS_WEB_BROWSER TRUE
 	NEEDS_WEBVIEW2 TRUE
+	# without NSMicrophoneUsageDescription in the app's Info.plist, macOS gives the standalone app silence on every
+	# input, audio interfaces included, and never asks the user (#3). The AU and VST3 get their input from the host
+	MICROPHONE_PERMISSION_ENABLED TRUE
+	MICROPHONE_PERMISSION_TEXT "Box4 uses your audio interface's input to play your guitar through the effect."
 	VST3_CATEGORIES Fx Delay)
 
 target_sources(FW4 PRIVATE
