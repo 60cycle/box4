@@ -3,6 +3,12 @@
 What changed for people who use Box4, newest first. Each release has one section, `## <version> (<date>)`;
 its text becomes the release notes.
 
+## 0.4.2 (2026-12-20)
+
+- Much lower latency: Box4 now adds about half a millisecond (22 samples at 48 kHz), down from about 6 ms (280 samples). The host is told the new figure, so tracks stay lined up as before.
+- CPU use is unchanged.
+- Your projects and stored presets load and play as before.
+
 ## 0.4.1 (2026-12-19)
 
 - Fixed on macOS: the standalone app heard nothing from any input, audio interfaces included, and never asked for microphone access. It now asks the first time it starts; allow it to play through Box4. The AU and VST3 were not affected.

@@ -5,7 +5,7 @@ cmake_minimum_required(VERSION 3.22)
 # Both have to be set before project(). Apple Silicon and Intel in one binary: -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
 set(CMAKE_OSX_DEPLOYMENT_TARGET "10.15" CACHE STRING "Oldest macOS the binaries run on")
 
-project(FW4 VERSION 0.4.1 LANGUAGES C CXX)
+project(FW4 VERSION 0.4.2 LANGUAGES C CXX)
 
 # Windows: the C++ runtime goes into the binaries, so no Visual C++ Redistributable has to be installed
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
