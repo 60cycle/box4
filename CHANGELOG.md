@@ -3,6 +3,13 @@
 What changed for people who use Box4, newest first. Each release has one section, `## <version> (<date>)`;
 its text becomes the release notes.
 
+## 0.4.1 (2026-12-19)
+
+- Fixed on macOS: the standalone app heard nothing from any input, audio interfaces included, and never asked for microphone access. It now asks the first time it starts; allow it to play through Box4. The AU and VST3 were not affected.
+- Fixed on Linux: the text in the top bar's buttons sat too high in them. It is now centred.
+- Hosts now list Box4 under the vendor name 60 Cycle.
+- Your projects and stored presets load and play as before.
+
 ## 0.4.0 (2026-12-08)
 
 - New: each knob is named for what it does in the selected model, as in the pedal's manual, on all three pedals. TWEAK A and TWEAK B now say what they change, and hovering a knob tells what it does there. The **Names** button in the top bar switches back to the names printed on the pedal; the choice is kept for every instance.
