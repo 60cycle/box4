@@ -86,7 +86,7 @@ If the plugin says *unknown image*, the read was probably bad (check the chip ty
 ## Limits
 
 - One instance takes about a tenth of one CPU core, because it runs two emulated processors in real time. Changing the model takes a few milliseconds more for a moment; at very small buffer sizes (64 samples) on a slow machine that can be heard as a click.
-- Latency is about 6 ms, reported to the host.
+- Latency is about half a millisecond (22 samples at 48 kHz), reported to the host.
 - The MM4 and FM4 model names follow the order printed on the pedals. Which sound sits at which position has not been compared with a real unit.
 - The power-up options of the pedals (alternate bypass with trails, restoring the factory presets) cannot be reached.
 - There is no expression pedal input yet.

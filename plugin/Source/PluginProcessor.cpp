@@ -7,7 +7,10 @@ namespace
 {
 	constexpr double g_machineRate = dl4::Machine::SampleRate;
 	constexpr int g_chunk = 64;									// machine frames per step
-	constexpr int g_prime = 256;								// machine frames of output kept ahead
+	// machine frames of output kept ahead. The two rate conversions already leave a spare output after every host
+	// block, whatever its size (each starts one output ahead, see StreamResampler::Delay), so this is only a margin;
+	// it is latency, so it is kept small
+	constexpr int g_prime = 4;
 	constexpr uint64_t secondsToFrames(double _s) { return static_cast<uint64_t>(_s * dl4::Machine::SampleRate); }
 	// a unit starts on silence, away from the audio thread, until the firmware runs the effect with the panel's
 	// settings (~1.15 s) and the DSP has had a moment to take them. The limit is for a firmware that never gets there
@@ -545,7 +548,7 @@ void Fw4Processor::prepareToPlay(const double _sampleRate, const int _blockSize)
 	m_toMachine.setRates(_sampleRate, g_machineRate);
 	m_fromMachine.setRates(g_machineRate, _sampleRate);
 
-	// output kept ahead so that every host block finds enough converted samples
+	// a few frames of output kept ahead, see g_prime
 	std::vector<float> zeros(g_prime, 0.0f);
 	m_fromMachine.push(zeros.data(), zeros.data(), zeros.size());
 
