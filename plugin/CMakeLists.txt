@@ -31,11 +31,11 @@ target_include_directories(fw4core PUBLIC ${SIM_DIR} ${THIRD_PARTY}/dsp56300/sou
 target_link_libraries(fw4core PUBLIC dsp56kEmu)
 
 juce_add_plugin(FW4
-	COMPANY_NAME "60cycle"
+	COMPANY_NAME "60 Cycle"
 	PLUGIN_MANUFACTURER_CODE Fw4x
 	PLUGIN_CODE Fw4p
 	PRODUCT_NAME "Box4"
-	BUNDLE_ID io.github.patrickiel.box4
+	BUNDLE_ID io.github.60cycle.box4
 	FORMATS VST3 AU Standalone	# AU exists on macOS only; JUCE leaves it out elsewhere
 	IS_SYNTH FALSE
 	NEEDS_MIDI_INPUT FALSE
