@@ -31,6 +31,15 @@ body.narrow #stage { width: 700px; height: 790px; }
 #units button:disabled { opacity: .35; cursor: default; }
 #add, #about { font: inherit; padding: 6px 12px; border: 1px solid #34363a; border-radius: 3px; background: transparent; color: var(--ink); cursor: pointer; }
 #add:hover, #about:hover, #units button:not(:disabled):hover { border-color: #5a5d63; }
+/* a newer release is out: the plugin found it (see plugin/Source/UpdateCheck.h). It stands at the right of the
+   status line under the pedal, where there is room in both layouts (the bar is full in the narrow one). Light on
+   dark, so that it is seen: the left part opens the release page, the x skips that version */
+#update { display: flex; flex: none; margin-left: 12px; white-space: nowrap; }
+#update[hidden] { display: none; }
+#update button { font: inherit; padding: 6px 12px; border: 1px solid var(--ink); background: var(--ink); color: var(--bg); font-weight: 600; cursor: pointer; }
+#update button:hover { background: #fff; border-color: #fff; }
+#updateOpen { border-radius: 3px 0 0 3px; }
+#update #updateSkip { border-radius: 0 3px 3px 0; border-left-color: rgba(0,0,0,.25); padding-inline: 9px; }
 /* narrow: the bar's buttons closer together, so that they all fit */
 body.narrow #bar { gap: 6px; }
 body.narrow #bar .name { margin-right: 4px; }
@@ -164,9 +173,9 @@ body.preview #drop .close { display: block; }
    place the capitals, and Nimbus Sans, which Linux gives for Helvetica, puts them high. The spans that elide then
    clip sideways only, or they would cut off the descenders */
 @supports (text-box: trim-both cap alphabetic) {
-  #bar .name, #units button, #input > *, #names > *, #add, #about, #state > *, #hint > *, #note span, #drop .ways > * {
+  #bar .name, #units button, #input > *, #names > *, #add, #about, #update button, #state > *, #hint > *, #note span, #drop .ways > * {
     text-box: trim-both cap alphabetic; }
-  #units button, #input, #names, #add, #about { padding-block: calc(6px + (1lh - 1cap) / 2); }
+  #units button, #input, #names, #add, #about, #update button { padding-block: calc(6px + (1lh - 1cap) / 2); }
   #state { padding-block: calc(5px + (1lh - 1cap) / 2); }
   #pick { padding-block: calc(8px + (1lh - 1cap) / 2); }
   .txt, #note span { overflow: clip visible; }
@@ -203,6 +212,7 @@ body.preview #drop .close { display: block; }
   </div>
   <div id="foot">
     <span id="status"><span id="state"><span class="txt"></span></span><span id="hint"><span class="txt"></span></span><span id="note"><span></span></span></span>
+    <span id="update" hidden><button id="updateOpen" title="A newer Box4 is out. Opens its release page in your browser, to download it"></button><button id="updateSkip" title="Skip this version: no reminder until the next one">&times;</button></span>
   </div>
   <div id="legal"><div class="box">
     <button class="close" id="legalclose" title="Close">&times;</button>
@@ -378,7 +388,8 @@ const $ = (q) => document.querySelector(q);
 
 // ---------------------------------------------------------------- host bridge
 // UI -> host: event "box4" {type: param {id, value}, gesture {id, begin}, model {value}, switch {index, down},
-//   input {value: 0 Auto, 1 Stereo}, names {value: true for the model's knob names, false for the panel's}, unit {id}, addRoms {}, romData {name, data (base64)} for every file of a drop, then romDone {}}
+//   input {value: 0 Auto, 1 Stereo}, names {value: true for the model's knob names, false for the panel's}, unit {id}, addRoms {}, romData {name, data (base64)} for every file of a drop, then romDone {},
+//   openUpdate {}, skipUpdate {}}
 // Host -> UI: event "box4" {fn, args} -> window.box4[fn](...args)
 const bridge = (() => {
   const j = window.__JUCE__;
@@ -754,7 +765,11 @@ window.box4 = {
   },
   // a passing message (import results) in place of the hint, then back to it
   notify: (text) => showNote(text, 5000),
+  // the version of a newer release, or "" for none
+  setUpdate: (version) => { $("#update").hidden = !version; $("#updateOpen").textContent = version ? `Update: ${version}` : ""; },
 };
+$("#updateOpen").addEventListener("click", () => bridge.live ? bridge.send("openUpdate") : showNote("preview: the plugin opens the release page here", 3000));
+$("#updateSkip").addEventListener("click", () => { window.box4.setUpdate(""); bridge.send("skipUpdate"); });
 if (bridge.live && window.__JUCE__.backend.addEventListener)
   window.__JUCE__.backend.addEventListener("box4", (m) => window.box4[m.fn]?.(...(m.args || [])));
 
@@ -772,7 +787,7 @@ function fit() {
 }
 addEventListener("resize", fit);
 fit();
-const q = new URLSearchParams(location.search);		// for previewing in a browser: ?unit=mm4&demo (&about opens About)
+const q = new URLSearchParams(location.search);		// for previewing in a browser: ?unit=mm4&demo (&about opens About, &update shows an update)
 setUnit(UNITS[q.get("unit")] ? q.get("unit") : "dl4");
 if (!bridge.live) {
   S.installed = { dl4: true, mm4: true, fm4: true };
@@ -782,6 +797,7 @@ if (!bridge.live) {
   else showNote("preview: not running in the plugin", 0);
   document.body.classList.add("preview");
   if (q.has("about")) $("#legal").classList.add("open");
+  if (q.has("update")) window.box4.setUpdate("9.9.9");
   $("#dropclose").addEventListener("click", () => $("#pedal").classList.remove("empty"));
 }
 </script>

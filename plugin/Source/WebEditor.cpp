@@ -95,6 +95,7 @@ Fw4WebEditor::Fw4WebEditor(Fw4Processor& _p) : AudioProcessorEditor(_p), m_proc(
 
 	m_browser->goToURL(juce::WebBrowserComponent::getResourceProviderRoot());
 	startTimerHz(30);
+	m_updates->start();
 }
 
 Fw4WebEditor::~Fw4WebEditor()
@@ -215,6 +216,16 @@ void Fw4WebEditor::onUiEvent(const juce::var& _msg)
 		pushAll();
 		call("notify", {summary});
 	}
+	else if (type == "openUpdate")
+	{
+		// the release page, in the user's browser: nothing is downloaded or installed from here
+		if (const auto r = m_updates->newer(); r.url.isNotEmpty())
+			juce::URL(r.url).launchInDefaultBrowser();
+	}
+	else if (type == "skipUpdate")
+	{
+		m_updates->skip();
+	}
 }
 
 bool Fw4WebEditor::isInterestedInFileDrag(const juce::StringArray&)
@@ -274,6 +285,7 @@ void Fw4WebEditor::pushAll()
 	while (m_proc.takeLedChanges(stale.data(), static_cast<int>(stale.size())) > 0) {}
 	m_sentStatus.clear();
 	m_sentInstalled = 0xffffffff;
+	m_updateSerial = ~0u;
 	timerCallback();
 }
 
@@ -370,6 +382,13 @@ void Fw4WebEditor::timerCallback()
 	}
 
 	updateLeds();
+
+	// a newer release, once the check has found one (or the user has skipped it, here or in another window)
+	if (const auto serial = m_updates->serial(); serial != m_updateSerial)
+	{
+		m_updateSerial = serial;
+		call("setUpdate", {m_updates->newer().version});
+	}
 
 	if (m_proc.hasRom())
 	{

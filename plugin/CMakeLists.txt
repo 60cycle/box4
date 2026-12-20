@@ -44,6 +44,7 @@ juce_add_plugin(FW4
 	COPY_PLUGIN_AFTER_BUILD FALSE
 	NEEDS_WEB_BROWSER TRUE
 	NEEDS_WEBVIEW2 TRUE
+	NEEDS_CURL TRUE    # the update check on Linux; loaded only when used, see below
 	# without NSMicrophoneUsageDescription in the app's Info.plist, macOS gives the standalone app silence on every
 	# input, audio interfaces included, and never asks the user (#3). The AU and VST3 get their input from the host
 	MICROPHONE_PERMISSION_ENABLED TRUE
@@ -55,6 +56,7 @@ target_sources(FW4 PRIVATE
 	Source/PluginEditor.cpp Source/PluginEditor.h
 	Source/WebEditor.cpp Source/WebEditor.h
 	Source/RomLibrary.cpp Source/RomLibrary.h
+	Source/UpdateCheck.h
 	Source/Resampler.h)
 
 # the editor page (ui/index.html) is compiled in
@@ -63,9 +65,15 @@ juce_add_binary_data(FW4Ui SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/../ui/index.html)
 target_compile_definitions(FW4 PUBLIC
 	JUCE_WEB_BROWSER=1
 	JUCE_USE_WIN_WEBVIEW2_WITH_STATIC_LINKING=1
-	JUCE_USE_CURL=0
+	JUCE_LOAD_CURL_SYMBOLS_LAZILY=1
 	JUCE_VST3_CAN_REPLACE_VST2=0
 	JUCE_DISPLAY_SPLASH_SCREEN=0)
+
+# libcurl is opened when the update check runs: with --as-needed the binaries don't need it to load, and a system
+# without it only has no update check (build.yml checks this)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+	target_link_options(FW4 PUBLIC LINKER:--as-needed)
+endif()
 
 target_link_libraries(FW4 PRIVATE
 	fw4core

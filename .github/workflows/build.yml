@@ -35,7 +35,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y ninja-build pkg-config libwebkit2gtk-4.1-dev libgtk-3-dev \
             libasound2-dev libfreetype-dev libfontconfig1-dev libx11-dev libxcomposite-dev \
-            libxcursor-dev libxext-dev libxinerama-dev libxrandr-dev libxrender-dev libglu1-mesa-dev
+            libxcursor-dev libxext-dev libxinerama-dev libxrandr-dev libxrender-dev libglu1-mesa-dev libcurl4-openssl-dev
 
       - name: WebView2 SDK (Windows)
         if: runner.os == 'Windows'
@@ -96,6 +96,10 @@ jobs:
               echo "$f loads:" $libs
               if [ -z "$libs" ] || echo "$libs" | grep -E '\.so$'; then
                 echo "::error::$f loads WebView libraries by names that only development packages install"; exit 1
+              fi
+              # libcurl is only for the update check, opened when it runs: the binary must load without it
+              if objdump -p "$f" | grep NEEDED | grep -i curl; then
+                echo "::error::$f links libcurl; it must only open it when the update check runs"; exit 1
               fi
             done
           elif [ "$RUNNER_OS" = "macOS" ]; then

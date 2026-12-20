@@ -1,6 +1,7 @@
 #pragma once
 // The editor as the HTML page in ui/index.html, shown in a JUCE 8 WebView. The bridge contract is in the
-// page's script: UI → host events "box4" {type: param|gesture|model|input|switch|unit|addRoms|romData|romDone},
+// page's script: UI → host events "box4" {type: param|gesture|model|input|switch|unit|addRoms|romData|romDone|
+// openUpdate|skipUpdate},
 // host → UI events "box4" {fn, args} calling window.box4.<fn>(...args).
 
 #include <array>
@@ -11,6 +12,7 @@
 #include <juce_gui_extra/juce_gui_extra.h>
 
 #include "PluginProcessor.h"
+#include "UpdateCheck.h"
 
 class Fw4WebEditor : public juce::AudioProcessorEditor, public juce::FileDragAndDropTarget, private juce::Timer
 {
@@ -61,6 +63,9 @@ private:
 
 	std::unique_ptr<juce::FileChooser> m_chooser;
 	std::vector<juce::MemoryBlock> m_dropped;	// files dropped on the page, until the last of them is here
+
+	juce::SharedResourcePointer<UpdateCheck> m_updates;	// one for all windows of this process
+	uint32_t m_updateSerial = ~0u;				// the update state the page shows
 
 	JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(Fw4WebEditor)
 };

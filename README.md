@@ -83,6 +83,12 @@ The firmware is a 64 KB EPROM (27C512 type, 28-pin, in a socket) on the pedal's 
 
 If the plugin says *unknown image*, the read was probably bad (check the chip type and the pins' contact) or your pedal has a version that hasn't been tested. The message shows the file's SHA-256.
 
+## Updates
+
+Box4 tells you when a newer version is out: *Update: x.y.z* appears at the bottom right of the window, under the pedal. Click it to open the release page in your browser, and download and install it as the first time. Click × to skip that version; you hear about the next one. Nothing is downloaded or installed by itself.
+
+To find out, Box4 asks GitHub for the latest release, at most once a day and only while its window is open. The request contains nothing but the installed version. What it found is kept in `update.json`, in the folder that holds `roms`. To turn the check off, put `"check": false` in that file, for example `{ "check": false }`. On Linux the check needs libcurl, which nearly every system has; without it there is no check.
+
 ## Limits
 
 - One instance takes about a tenth of one CPU core, because it runs two emulated processors in real time. Changing the model takes a few milliseconds more for a moment; at very small buffer sizes (64 samples) on a slow machine that can be heard as a click.
@@ -93,7 +99,7 @@ If the plugin says *unknown image*, the read was probably bad (check the chip ty
 
 ## Building
 
-Requirements: CMake ≥ 3.22, a C++17 compiler, and on Linux the WebKitGTK 4.1 and GTK 3 development packages.
+Requirements: CMake ≥ 3.22, a C++17 compiler, and on Linux the WebKitGTK 4.1, GTK 3 and libcurl development packages.
 
 ```
 git clone --depth 1 --branch 8.0.15 https://github.com/juce-framework/JUCE third_party/JUCE8
