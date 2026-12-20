@@ -37,6 +37,12 @@ private:
 	std::array<juce::Label, Fw4Processor::NumKnobs> m_knobLabels;
 	std::array<std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>, Fw4Processor::NumKnobs> m_knobAttachments;
 
+	// the expression pedal: plugged in, and where it stands
+	juce::ToggleButton m_pedal{"Expression pedal"};
+	juce::Slider m_expression;
+	std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> m_pedalAttachment;
+	std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> m_expressionAttachment;
+
 	std::array<juce::TextButton, 4> m_switches;
 	std::array<juce::Rectangle<float>, 4> m_ledAreas;
 	uint32_t m_shownLeds = 0xffffffff;

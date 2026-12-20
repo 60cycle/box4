@@ -72,8 +72,18 @@ Fw4Editor::Fw4Editor(Fw4Processor& _p) : AudioProcessorEditor(_p), m_proc(_p)
 		addAndMakeVisible(b);
 	}
 
+	m_pedal.setColour(juce::ToggleButton::textColourId, g_text);
+	m_pedal.setTooltip("Plugged in: the slider rocks the pedal from heel to toe. Out: a knob sets heel and toe alike");
+	addAndMakeVisible(m_pedal);
+	m_pedalAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(m_proc.state(), Fw4Processor::PedalId, m_pedal);
+	m_expression.setSliderStyle(juce::Slider::LinearHorizontal);
+	m_expression.setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
+	m_expression.setPopupDisplayEnabled(true, false, this);
+	addAndMakeVisible(m_expression);
+	m_expressionAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(m_proc.state(), Fw4Processor::ExpressionId, m_expression);
+
 	refreshLabels();
-	setSize(640, 380);
+	setSize(640, 420);
 	startTimerHz(30);
 }
 
@@ -208,4 +218,9 @@ void Fw4Editor::resized()
 		m_ledAreas[i] = led.withSizeKeepingCentre(12, 12).toFloat();
 		m_switches[i].setBounds(cell.reduced(0, 4));
 	}
+
+	r.removeFromTop(12);
+	auto ex = r.removeFromTop(26);
+	m_pedal.setBounds(ex.removeFromLeft(160));
+	m_expression.setBounds(ex.reduced(0, 2));
 }

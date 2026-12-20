@@ -10,6 +10,7 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
+#include "MidiMap.h"
 #include "Resampler.h"
 #include "machine.h"
 
@@ -24,6 +25,10 @@ public:
 	// sides as they come
 	static constexpr const char* InputId = "input";
 	enum Input { InputAuto = 0, InputStereo = 1 };
+	// the expression pedal: whether one is plugged in (off: an empty jack), and where it stands, 0 heel down to 1 toe
+	// down. One pedal for whichever unit runs
+	static constexpr const char* PedalId = "pedal";
+	static constexpr const char* ExpressionId = "expression";
 
 	// the fourth switch is TAP on the DL4 only: the MM4 and FM4 firmware has a fourth preset on it
 	enum Footswitch { FsA = 1, FsB = 2, FsC = 3, FsTap = 4, FsD = FsTap };
@@ -73,13 +78,9 @@ public:
 	bool presetEdited() const { return m_presetEdited.load(); }
 	bool booted() const { return !m_starting.load() && m_booted.load(); }
 	// what the firmware plays: the model and the five knobs as it keeps them (0..63)
-	std::array<int, NumKnobs + 1> playing() const
-	{
-		std::array<int, NumKnobs + 1> r{};
-		uint64_t v = m_playing.load();
-		for (size_t i = r.size(); i-- > 0; v >>= 8) r[i] = static_cast<int>(v & 0xff);
-		return r;
-	}
+	std::array<int, NumKnobs + 1> playing() const { return unpack(m_playing.load()); }
+	// the same, toe down: what an expression pedal blends them into (with no pedal plugged in, a knob sets both)
+	std::array<int, NumKnobs + 1> playingToe() const { return unpack(m_playingToe.load()); }
 
 	juce::AudioProcessorValueTreeState& state() { return m_state; }
 
@@ -93,7 +94,7 @@ public:
 	bool hasEditor() const override { return true; }
 
 	const juce::String getName() const override { return JucePlugin_Name; }
-	bool acceptsMidi() const override { return false; }
+	bool acceptsMidi() const override { return true; }
 	bool producesMidi() const override { return false; }
 	bool isMidiEffect() const override { return false; }
 	double getTailLengthSeconds() const override { return 3.0; }
@@ -115,21 +116,42 @@ public:
 	static bool modelKnobNames();
 	static void setModelKnobNames(bool _on);
 
+	// MIDI in (see MidiMap): one map for every instance, kept in the settings file. Message thread
+	static const MidiMap& midiMap();
+	static void setMidiBinding(int _target, const MidiMap::Binding& _b);
+	static void resetMidiMap();
+	// MIDI learn: while a target is being learned (-1 none), MIDI works nothing here and the controller and program
+	// changes that come in are kept for the editor, which takes them
+	struct MidiEvent { bool program; int channel, number, value; };
+	void setLearning(int _target) { m_learnTarget.store(_target); }
+	int learning() const { return m_learnTarget.load(); }
+	int takeMidiEvents(MidiEvent* _out, int _max);
+
 	// tests: the file that keeps the units' memories from one run to the next, in place of the user's own. To be
 	// called before the first instance exists
 	static void setSettingsFile(const juce::File& _file);
 
 private:
 	static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
+	static std::array<int, NumKnobs + 1> unpack(uint64_t _v)
+	{
+		std::array<int, NumKnobs + 1> r{};
+		for (size_t i = r.size(); i-- > 0; _v >>= 8) r[i] = static_cast<int>(_v & 0xff);
+		return r;
+	}
 	static juce::PropertiesFile& settings();
 
 	using Eeprom = std::array<uint16_t, 64>;
+	using Toe = std::array<int, NumKnobs>;		// the toe-down settings of the knobs, 0..63
 
 	// the selector and the knobs, as the parameters have them
 	struct Panel
 	{
 		int model = 7;
 		std::array<float, NumKnobs> knobs{0.5f, 0.5f, 0.5f, 0.5f, 0.5f};
+		// the expression pedal: the same for every unit, so not part of what a unit remembers
+		bool pedal = false;
+		float expression = 0.0f;
 	};
 
 	// a pedal and the panel as it was last applied to it. The boot thread owns it while it starts, then the audio
@@ -163,17 +185,29 @@ private:
 		int currentSwitch = 0;					// ladder state applied to the machine
 		int heldFrames = 0;
 		bool autoRelease = false;				// startup presses release on their own
-		struct Action { uint64_t frame; int kind; };	// 0 press preset, 1 nudge knobs, 2 set knobs, 3 set model
-		std::vector<Action> actions;			// startup steps, all done before the audio thread gets the unit
+		// startup steps, all done before the audio thread gets the unit: 0 press preset, 1 nudge knobs, 2 set knobs,
+		// 3 set model; a plugged-in expression pedal: 4 to toe, 5 nudge knobs, 6 knobs to toeAdc, 7 to where it stands
+		struct Action { uint64_t frame; int kind; };
+		std::vector<Action> actions;
+		// the expression input: what it reads (ADC, ExpressionNone: no pedal), and a pedal that has just been plugged in
+		// on its way to heel and toe (see applyExpression): 1 at heel, 2 at toe, 0 done
+		int exprAdc = -1;
+		std::array<int, NumKnobs> toeAdc{};		// the toe-down settings it had, as ADC values (haveToe)
+		bool haveToe = false;
+		int exprSweep = 0;
+		uint64_t exprSweepAt = 0;				// frame of its next step
 	};
 
 	bool startUnit(dl4::Product _p, bool _gesture);
-	void bootUnit(const dl4::Image& _image, const std::optional<Eeprom>& _eeprom, int _preset, uint32_t _id);	// boot thread
+	void bootUnit(const dl4::Image& _image, const std::optional<Eeprom>& _eeprom, const std::optional<Toe>& _toe, int _preset, uint32_t _id);	// boot thread
 	void adoptUnit(Unit* _u);				// audio thread
 	void retireOldUnit();					// audio thread
 	void collectRetired();
 	void runMachine(size_t _frames);
 	void applyControls(Unit& _u, const Panel& _panel, bool _force);
+	void applyExpression(Unit& _u, const Panel& _panel, bool _force);
+	void handleMidi(const juce::MidiBuffer& _midi);		// audio thread
+	static MidiMap& midiMapToChange();
 	Panel panelNow() const;
 	void setPanel(const Panel& _panel, bool _gesture);
 	static void turnSelector(Unit& _u, int _model);
@@ -184,7 +218,7 @@ private:
 	void handleAsyncUpdate() override;		// moves the controls to the settings a preset loaded, frees a retired unit
 
 	// The units' memories as text, under the names they have in the state and in the settings file: panel_<unit>,
-	// preset_<unit>, eeprom_<unit>
+	// preset_<unit>, eeprom_<unit>, toe_<unit>
 	using Memory = std::vector<std::pair<juce::String, juce::String>>;
 	Memory memory() const;
 	void setMemory(const std::function<juce::String(const juce::String&)>& _get);	// what is missing stays as it is
@@ -246,7 +280,7 @@ private:
 	std::atomic<uint32_t> m_clockSeq{0};	// odd while the audio thread writes the three below
 	std::atomic<uint64_t> m_clockFrame{0};
 	std::atomic<double> m_clockMs{0.0}, m_clockBlockMs{0.0};
-	std::atomic<uint64_t> m_playing{0};
+	std::atomic<uint64_t> m_playing{0}, m_playingToe{0};
 	std::atomic<bool> m_engaged{false}, m_booted{false};
 	std::atomic<int> m_presetOn{0};
 	std::atomic<bool> m_presetEdited{false};
@@ -255,12 +289,14 @@ private:
 	std::atomic<int> m_followModel{0};		// -1: the selector stays as it is
 	std::array<std::atomic<int>, NumKnobs> m_followKnobs{};	// 0..63, -1: the knob stays as it is
 	// What each unit remembers while another one runs, in the state and (for new instances) in the settings file:
-	// its EEPROM (the presets stored on the pedal), the preset that was on and its panel as it stood, stored in a
-	// preset or not. The running unit's EEPROM and preset are copied by the audio thread
+	// its EEPROM (the presets stored on the pedal), the preset that was on, its panel as it stood, stored in a
+	// preset or not, and the toe-down settings that went with it. The running unit's EEPROM and preset are copied by the audio thread
 	mutable juce::SpinLock m_memoryLock;
 	std::array<Eeprom, 3> m_eeproms{};
 	std::array<bool, 3> m_haveEeprom{};
 	std::array<int, 3> m_presets{FsA, FsA, FsA};
+	std::array<Toe, 3> m_toes{};
+	std::array<bool, 3> m_haveToe{};
 	// the unit that may write these copies: a unit that is on its way out must not overwrite what its successor
 	// started from (0: none, a restored state waits for the unit that will load it)
 	std::array<uint32_t, 3> m_memoryWriter{};
@@ -271,6 +307,11 @@ private:
 	juce::CriticalSection m_keptLock;
 	Memory m_keptMemory;					// as this instance last wrote or found it in the settings file
 	juce::String m_romStatus{"No ROM installed"};
+	// MIDI learn: the target (-1 none) and what came in meanwhile, written by the audio thread (a full ring drops the newest)
+	std::atomic<int> m_learnTarget{-1};
+	static constexpr int MidiRing = 64;
+	std::array<MidiEvent, MidiRing> m_midiRing{};
+	juce::AbstractFifo m_midiFifo{MidiRing};
 	juce::String afterImport(const juce::String& _summary);
 
 	JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(Fw4Processor)

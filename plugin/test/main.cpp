@@ -800,6 +800,198 @@ int main(int argc, char** argv)
 		}
 		bad += fails;
 	}
+	// The expression pedal and MIDI in, on the DL4's Digital Delay with echoes well after a short tone: how much of the
+	// tone comes through while it plays is the Mix that plays (all of it up to Mix 32, less from there, none at 63)
+	if (units & 1)
+	{
+		std::unique_ptr<juce::AudioProcessor> t(createPluginFilter());
+		auto& ft = dynamic_cast<Fw4Processor&>(*t);
+		const int bs = 256;
+		t->setPlayConfigDetails(2, 2, sr, bs);
+		t->setNonRealtime(true);
+		t->prepareToPlay(sr, bs);
+		juce::MidiBuffer pending;
+		auto runOn = [&](juce::AudioProcessor& _p, const double _seconds)
+		{
+			juce::AudioBuffer<float> buf(2, bs);
+			for (int pos = 0; pos < static_cast<int>(_seconds * sr); pos += bs)
+			{
+				buf.clear();
+				_p.processBlock(buf, pending);
+				pending.clear();
+			}
+#if JUCE_LINUX
+			while (juce::detail::dispatchNextMessageOnSystemQueue(true)) {}
+#endif
+		};
+		auto runFor = [&](const double _seconds) { runOn(*t, _seconds); };
+		auto cc = [&](const int _number, const int _value) { pending.addEvent(juce::MidiMessage::controllerEvent(1, _number, _value), 0); };
+		auto level = [&](juce::AudioProcessor& _p)
+		{
+			juce::AudioBuffer<float> buf(2, bs);
+			double e = 0;
+			int count = 0;
+			const int lat = _p.getLatencySamples();
+			for (int pos = 0; pos < static_cast<int>(0.8 * sr); pos += bs)
+			{
+				for (int i = 0; i < bs; ++i)
+				{
+					const double s = (pos + i) / sr - 0.3;
+					const float v = s >= 0 && s < 0.2 ? 0.3f * static_cast<float>(std::sin(2 * M_PI * 440 * s)) : 0.0f;
+					buf.setSample(0, i, v); buf.setSample(1, i, v);
+				}
+				_p.processBlock(buf, pending);
+				pending.clear();
+				for (int i = 0; i < bs; ++i)
+					if (const double s = (pos + i - lat) / sr - 0.3; s >= 0.05 && s < 0.2) { e += buf.getSample(0, i) * buf.getSample(0, i); ++count; }
+			}
+			return std::sqrt(e / std::max(1, count));
+		};
+		auto set = [&](const char* _id, const float _v) { ft.state().getParameter(_id)->setValueNotifyingHost(_v); };
+		auto mix = [](const std::array<int, Fw4Processor::NumKnobs + 1>& _s) { return _s[5]; };
+		auto report = [&](const char* _what, const bool _ok, const juce::String& _detail)
+		{
+			std::printf("  %-58s %s  %s\n", _what, _ok ? "ok  " : "FAIL", _detail.toRawUTF8());
+			bad += !_ok;
+		};
+		std::printf("expression pedal and MIDI in (DL4):\n");
+		if (ft.selectUnit(dl4::Product::DL4))
+		{
+			runFor(1.5);
+			if (ft.presetOn() != Fw4Processor::FsA) { ft.footswitch(Fw4Processor::FsA, true); ft.footswitch(Fw4Processor::FsA, false); runFor(1.0); }
+			auto* model = ft.state().getParameter("model");
+			model->setValueNotifyingHost(model->convertTo0to1(7.0f));	// Digital Delay
+			runFor(1.0);
+			set(Fw4Processor::KnobIds[0], 0.6f);
+			set(Fw4Processor::KnobIds[1], 0.0f);	// one echo, gone before the next tone
+			set(Fw4Processor::KnobIds[4], 0.5f);
+			runFor(0.5);
+			report("no pedal: Mix 32 is heel and toe alike", mix(ft.playing()) == 32 && mix(ft.playingToe()) == 32,
+				"heel " + juce::String(mix(ft.playing())) + ", toe " + juce::String(mix(ft.playingToe())));
+			const double noPedal = level(*t);
+
+			// CC 11 plugs the pedal in; at toe the knobs set the toe-down settings
+			cc(11, 0);
+			runFor(0.5);
+			const bool plugged = ft.state().getRawParameterValue(Fw4Processor::PedalId)->load() > 0.5f;
+			cc(11, 127);
+			runFor(0.3);
+			set(Fw4Processor::KnobIds[4], 1.0f);
+			runFor(0.5);
+			report("CC 11 plugs the pedal in; at toe, Mix sets the toe only", plugged && mix(ft.playing()) == 32 && mix(ft.playingToe()) == 63,
+				"heel " + juce::String(mix(ft.playing())) + ", toe " + juce::String(mix(ft.playingToe())));
+			cc(11, 0);
+			runFor(0.3);
+			const double heel = level(*t);
+			cc(11, 100);	// three quarters: Mix about 56
+			runFor(0.3);
+			const double half = level(*t);
+			cc(11, 127);
+			runFor(0.3);
+			const double toe = level(*t);
+			report("dry level at heel, three quarters, toe", heel > 0.05 && std::abs(heel - noPedal) < 0.01 && toe < 0.005 && half > toe + 0.01 && half < heel - 0.01,
+				juce::String(heel, 4) + " / " + juce::String(half, 4) + " / " + juce::String(toe, 4) + " (no pedal " + juce::String(noPedal, 4) + ")");
+			report("moving the pedal edits nothing", ft.presetOn() == Fw4Processor::FsA && mix(ft.playing()) == 32, "preset " + juce::String(ft.presetOn()));
+
+			// switch 1 held through CC 80 for 3.5 s stores the sound, toe-down settings included
+			cc(80, 127);
+			runFor(3.5);
+			cc(80, 0);
+			runFor(1.0);
+			const bool stored = ft.presetOn() == Fw4Processor::FsA;	// its LED flashes for a moment: not edited after that
+			cc(81, 127);
+			runFor(0.15);
+			cc(81, 0);
+			runFor(1.0);
+			const bool onB = ft.presetOn() == Fw4Processor::FsB;
+			pending.addEvent(juce::MidiMessage::programChange(1, 0), 0);	// a program change presses A
+			runFor(1.0);
+			report("CC 80 held 3.5 s stores A; CC 81 loads B; PC 0 loads A", stored && onB && ft.presetOn() == Fw4Processor::FsA && mix(ft.playingToe()) == 63,
+				"stored " + juce::String(stored ? 1 : 0) + ", B " + juce::String(onB ? 1 : 0) + ", then preset " + juce::String(ft.presetOn()) + " toe Mix " + juce::String(mix(ft.playingToe())));
+
+			// a project saved with the pedal at toe starts there
+			{
+				juce::MemoryBlock state;
+				t->getStateInformation(state);
+				std::unique_ptr<juce::AudioProcessor> r(createPluginFilter());
+				auto& fr = dynamic_cast<Fw4Processor&>(*r);
+				r->setPlayConfigDetails(2, 2, sr, bs);
+				r->setNonRealtime(true);
+				r->prepareToPlay(sr, bs);
+				r->setStateInformation(state.getData(), static_cast<int>(state.getSize()));
+				runOn(*r, 2.5);
+				const double l = level(*r);
+				report("restored with the pedal at toe: plays the toe-down Mix", l < 0.005 && fr.presetOn() == Fw4Processor::FsA && mix(fr.playingToe()) == 63,
+					"level " + juce::String(l, 4) + ", preset " + juce::String(fr.presetOn()) + ", Mix heel " + juce::String(mix(fr.playing())) + " toe " + juce::String(mix(fr.playingToe())) + ", pedal "
+					+ juce::String(fr.state().getRawParameterValue(Fw4Processor::PedalId)->load()) + " at " + juce::String(fr.state().getRawParameterValue(Fw4Processor::ExpressionId)->load()));
+			}
+
+			// unplugged: the heel-down settings play, and become the toe-down ones
+			set(Fw4Processor::PedalId, 0.0f);
+			runFor(0.5);
+			const double out = level(*t);
+			report("unplugged: heel plays, and is the toe now", std::abs(out - heel) < 0.005 && ft.playing() == ft.playingToe(),
+				"level " + juce::String(out, 4) + ", toe Mix " + juce::String(mix(ft.playingToe())));
+
+			// a latching switch: every message is one press
+			auto b = Fw4Processor::midiMap().get(MidiMap::Switch1);
+			b.latching = true;
+			Fw4Processor::setMidiBinding(MidiMap::Switch1, b);
+			cc(80, 127);
+			runFor(1.0);
+			const bool off = !ft.engaged();
+			cc(80, 0);
+			runFor(1.0);
+			report("latching CC 80: 127 switches A off, 0 on again", off && ft.engaged() && ft.presetOn() == Fw4Processor::FsA,
+				"off " + juce::String(off ? 1 : 0) + ", then preset " + juce::String(ft.presetOn()));
+
+			// a pedal that sends 20 at toe and 100 at heel
+			{
+				MidiMap::Binding e;
+				e.cc = 11;
+				e.lo = 20;
+				e.hi = 100;
+				e.invert = true;
+				Fw4Processor::setMidiBinding(MidiMap::Expression, e);
+				auto at = [&](const int _v) { cc(11, _v); runFor(0.05); return ft.state().getRawParameterValue(Fw4Processor::ExpressionId)->load(); };
+				const float heel = at(100), toe = at(20), past = at(5), mid = at(80);
+				report("CC 11 over 20..100, inverted: 100 heel, 20 toe, 80 a quarter", heel == 0.0f && toe == 1.0f && past == 1.0f && std::abs(mid - 0.25f) < 1.0e-6f,
+					juce::String(heel) + " / " + juce::String(toe) + " / " + juce::String(past) + " / " + juce::String(mid) + "  " + MidiMap::describe(Fw4Processor::midiMap().get(MidiMap::Expression)));
+				Fw4Processor::setMidiBinding(MidiMap::Expression, MidiMap::defaults(MidiMap::Expression));
+				set(Fw4Processor::PedalId, 0.0f);
+				runFor(0.3);
+			}
+
+			// learning: what comes in is kept, and works nothing
+			ft.setLearning(MidiMap::Switch2);
+			cc(81, 127);
+			cc(81, 0);
+			cc(20, 99);
+			runFor(1.0);
+			std::array<Fw4Processor::MidiEvent, 8> ev{};
+			const int got = ft.takeMidiEvents(ev.data(), static_cast<int>(ev.size()));
+			ft.setLearning(-1);
+			report("while learning, MIDI is kept and presses nothing", got == 3 && ev[2].number == 20 && ev[2].value == 99 && ft.presetOn() == Fw4Processor::FsA,
+				juce::String(got) + " events, preset " + juce::String(ft.presetOn()));
+		}
+
+		// the map: one message works one control, and it comes back from its text
+		{
+			MidiMap m;
+			MidiMap::Binding b;
+			b.cc = 80;
+			b.channel = 2;
+			m.set(MidiMap::Switch2, b);
+			MidiMap n;
+			n.fromJson(m.toJson());
+			const bool ok = m.get(MidiMap::Switch1).cc == -1 && m.get(MidiMap::Switch1).pc == 0 && n.get(MidiMap::Switch2) == b
+				&& n.controller(2, 80).target == MidiMap::Switch2 && n.controller(3, 80).target == -1 && n.controller(5, 11).target == MidiMap::Expression
+				&& MidiMap::describe(n.get(MidiMap::Switch2)) == "CC 80 on channel 2" && MidiMap::describe(n.get(MidiMap::Switch1)) == "PC 0";
+			report("MIDI map: taken over, kept as text, looked up by channel", ok, MidiMap::describe(n.get(MidiMap::Switch1)) + " / " + MidiMap::describe(n.get(MidiMap::Switch2)));
+		}
+		Fw4Processor::resetMidiMap();
+	}
+
 	settingsFile.deleteFile();
 	return bad;
 }

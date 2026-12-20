@@ -1,7 +1,7 @@
 #pragma once
 // The editor as the HTML page in ui/index.html, shown in a JUCE 8 WebView. The bridge contract is in the
-// page's script: UI → host events "box4" {type: param|gesture|model|input|switch|unit|addRoms|romData|romDone|
-// openUpdate|skipUpdate},
+// page's script: UI → host events "box4" {type: param|gesture|model|input|switch|pedal|expression|exprGesture|learn|
+// forget|latching|invert|fullRange|learnDone|midiDefaults|unit|addRoms|romData|romDone|openUpdate|skipUpdate},
 // host → UI events "box4" {fn, args} calling window.box4.<fn>(...args).
 
 #include <array>
@@ -44,10 +44,17 @@ private:
 	void updateLeds();
 	void sendLeds(uint32_t _leds, double _delayMs);
 	void chooseRom();
+	void pollLearn();
+	void endLearn(const MidiMap::Binding* _learned);
+	void finishRange();
+	// what a knob shows: with a pedal plugged in, what plays between its heel and toe settings (0..1), else its parameter
+	float shownKnob(int _i) const;
+	void pedalToEnd();		// a knob taken hold of: the pedal goes to the end whose setting it sets
 
 	juce::RangedAudioParameter* knobParam(int _i) const;
 	juce::RangedAudioParameter* modelParam() const;
 	juce::RangedAudioParameter* inputParam() const;
+	juce::RangedAudioParameter* param(const char* _id) const { return m_proc.state().getParameter(_id); }
 
 	Fw4Processor& m_proc;
 	std::unique_ptr<Browser> m_browser;
@@ -60,6 +67,17 @@ private:
 	double m_ledsDueMs = 0.0;				// when the last change sent is due
 	juce::String m_sentStatus;
 	std::array<bool, Fw4Processor::NumKnobs> m_dragging{};
+	int m_sentPedal = -1;
+	float m_sentExpression = -1.0f;
+	bool m_exprDragging = false;
+	juce::String m_sentMidi;				// the MIDI map as the page has it (JSON)
+
+	// MIDI learn: the first message that came in, and when. A switch's controller is momentary when a value under 64
+	// follows it within a moment; one message alone is a latching switch (see pollLearn)
+	bool m_learnHave = false;
+	Fw4Processor::MidiEvent m_learnFirst{};
+	double m_learnAt = 0.0;
+	int m_learnLo = 0, m_learnHi = 0;		// the expression pedal: the range of values seen
 
 	std::unique_ptr<juce::FileChooser> m_chooser;
 	std::vector<juce::MemoryBlock> m_dropped;	// files dropped on the page, until the last of them is here

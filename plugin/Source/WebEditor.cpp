@@ -12,7 +12,7 @@ namespace
 	// The page has two layouts, wide (selector and knobs side by side) and narrow (knobs under the selector), and
 	// takes the one that comes out larger in the window, scaled to fit: these are their sizes, margin included
 	// (LAYOUTS in ui/index.html). The window opens wide, at 80%, and may take any shape
-	constexpr int g_wideW = 1020, g_wideH = 670, g_narrowH = 820;
+	constexpr int g_wideW = 1152, g_wideH = 670, g_narrowH = 820;
 
 
 	std::vector<std::byte> pageBytes()
@@ -104,6 +104,10 @@ Fw4WebEditor::~Fw4WebEditor()
 	for (int i = 0; i < Fw4Processor::NumKnobs; ++i)
 		if (m_dragging[static_cast<size_t>(i)])
 			knobParam(i)->endChangeGesture();
+	if (m_exprDragging)
+		param(Fw4Processor::ExpressionId)->endChangeGesture();
+	if (m_proc.learning() >= 0)
+		m_proc.setLearning(-1);
 }
 
 void Fw4WebEditor::resized()
@@ -145,6 +149,7 @@ void Fw4WebEditor::onUiEvent(const juce::var& _msg)
 		const auto v = static_cast<float>(static_cast<double>(_msg["value"]));
 		auto* p = knobParam(id);
 		const bool gesture = !m_dragging[static_cast<size_t>(juce::jlimit(0, Fw4Processor::NumKnobs - 1, id))];
+		if (gesture) pedalToEnd();
 		if (gesture) p->beginChangeGesture();
 		p->setValueNotifyingHost(v);
 		if (gesture) p->endChangeGesture();
@@ -157,6 +162,7 @@ void Fw4WebEditor::onUiEvent(const juce::var& _msg)
 		if (begin != m_dragging[static_cast<size_t>(id)])
 		{
 			m_dragging[static_cast<size_t>(id)] = begin;
+			if (begin) pedalToEnd();
 			if (begin) knobParam(id)->beginChangeGesture();
 			else knobParam(id)->endChangeGesture();
 		}
@@ -178,6 +184,87 @@ void Fw4WebEditor::onUiEvent(const juce::var& _msg)
 		p->setValueNotifyingHost(p->convertTo0to1(static_cast<float>(v)));
 		p->endChangeGesture();
 		m_sentInput = v;
+	}
+	else if (type == "pedal" || type == "expression")
+	{
+		// the pedal plugged in or out; where it stands (moving it plugs it in)
+		const bool pedal = type == "pedal";
+		const auto v = static_cast<float>(static_cast<double>(_msg["value"]));
+		auto set = [](juce::RangedAudioParameter* _p, const float _v, const bool _gesture)
+		{
+			if (_gesture) _p->beginChangeGesture();
+			_p->setValueNotifyingHost(_v);
+			if (_gesture) _p->endChangeGesture();
+		};
+		if (!pedal || v > 0.5f)
+			if (param(Fw4Processor::PedalId)->getValue() < 0.5f)
+				set(param(Fw4Processor::PedalId), 1.0f, true);
+		if (pedal)
+			set(param(Fw4Processor::PedalId), v > 0.5f ? 1.0f : 0.0f, true);
+		else
+		{
+			set(param(Fw4Processor::ExpressionId), juce::jlimit(0.0f, 1.0f, v), !m_exprDragging);
+			m_sentExpression = juce::jlimit(0.0f, 1.0f, v);
+		}
+	}
+	else if (type == "exprGesture")
+	{
+		const bool begin = _msg["begin"];
+		if (begin != m_exprDragging)
+		{
+			m_exprDragging = begin;
+			if (begin) param(Fw4Processor::ExpressionId)->beginChangeGesture();
+			else param(Fw4Processor::ExpressionId)->endChangeGesture();
+		}
+	}
+	else if (type == "learn")
+	{
+		// what came in before is not for this target
+		const int target = static_cast<int>(_msg["target"]);
+		m_proc.setLearning(-1);
+		std::array<Fw4Processor::MidiEvent, 64> stale;
+		while (m_proc.takeMidiEvents(stale.data(), static_cast<int>(stale.size())) > 0) {}
+		m_learnHave = false;
+		if (target >= 0 && target < MidiMap::NumTargets)
+			m_proc.setLearning(target);
+	}
+	else if (type == "forget")
+	{
+		const int target = static_cast<int>(_msg["target"]);
+		if (target >= 0 && target < MidiMap::NumTargets)
+			Fw4Processor::setMidiBinding(target, {});
+	}
+	else if (type == "latching")
+	{
+		const int target = static_cast<int>(_msg["target"]);
+		if (MidiMap::isSwitch(target))
+		{
+			auto b = Fw4Processor::midiMap().get(target);
+			b.latching = static_cast<bool>(_msg["value"]);
+			Fw4Processor::setMidiBinding(target, b);
+		}
+	}
+	else if (type == "invert" || type == "fullRange")
+	{
+		const int target = static_cast<int>(_msg["target"]);
+		if (MidiMap::isContinuous(target))
+		{
+			auto b = Fw4Processor::midiMap().get(target);
+			if (type == "invert")
+				b.invert = static_cast<bool>(_msg["value"]);
+			else
+				b.lo = 0, b.hi = 127;
+			Fw4Processor::setMidiBinding(target, b);
+		}
+	}
+	else if (type == "learnDone")
+	{
+		if (m_proc.learning() == MidiMap::Expression && m_learnHave)
+			finishRange();
+	}
+	else if (type == "midiDefaults")
+	{
+		Fw4Processor::resetMidiMap();
 	}
 	else if (type == "names")
 	{
@@ -269,6 +356,142 @@ void Fw4WebEditor::chooseRom()
 	});
 }
 
+void Fw4WebEditor::pollLearn()
+{
+	const int target = m_proc.learning();
+	if (target < 0)
+		return;
+	const double now = juce::Time::getMillisecondCounterHiRes();
+	std::array<Fw4Processor::MidiEvent, 64> ev;
+	const int got = m_proc.takeMidiEvents(ev.data(), static_cast<int>(ev.size()));
+	auto finish = [&](const Fw4Processor::MidiEvent& _e, const bool _latching)
+	{
+		MidiMap::Binding b;
+		(_e.program ? b.pc : b.cc) = _e.number;
+		b.channel = _e.channel;
+		b.latching = _latching;
+		endLearn(&b);
+	};
+	for (int i = 0; i < got; ++i)
+	{
+		const auto& e = ev[static_cast<size_t>(i)];
+		if (target == MidiMap::Expression)
+		{
+			// the controller that moves first, and the range of values it sends while the pedal is rocked
+			if (e.program || (m_learnHave && (e.channel != m_learnFirst.channel || e.number != m_learnFirst.number)))
+				continue;
+			const int lo = m_learnHave ? std::min(m_learnLo, e.value) : e.value, hi = m_learnHave ? std::max(m_learnHi, e.value) : e.value;
+			if (!m_learnHave || lo != m_learnLo || hi != m_learnHi)
+			{
+				MidiMap::Binding b;
+				b.cc = e.number;
+				b.channel = e.channel;
+				b.lo = lo;
+				b.hi = hi > lo ? hi : lo + 1;
+				call("learnProgress", {target, MidiMap::describe(b)});
+			}
+			if (!m_learnHave)
+				m_learnFirst = e;
+			m_learnHave = true;
+			m_learnLo = lo;
+			m_learnHi = hi;
+			m_learnAt = now;
+			continue;
+		}
+		if (!MidiMap::isSwitch(target))
+		{
+			// the knobs take a controller
+			if (!e.program)
+			{
+				MidiMap::Binding b;
+				b.cc = e.number;
+				b.channel = e.channel;
+				b.invert = Fw4Processor::midiMap().get(target).invert;
+				return endLearn(&b);
+			}
+			continue;
+		}
+		if (e.program)
+			return finish(e, false);
+		if (!m_learnHave)
+		{
+			m_learnHave = true;
+			m_learnFirst = e;
+			m_learnAt = now;
+			if (e.value < 64)
+				return finish(e, true);		// a latching switch going off
+		}
+		else if (!e.program && e.channel == m_learnFirst.channel && e.number == m_learnFirst.number && e.value < 64)
+			return finish(m_learnFirst, false);	// let go: momentary
+	}
+	// the expression pedal: still for 2 s once it has gone some way
+	if (target == MidiMap::Expression)
+	{
+		if (m_learnHave && m_learnHi - m_learnLo >= 16 && now - m_learnAt > 2000.0)
+			finishRange();
+		return;
+	}
+	// held for more than a moment with nothing after it: one message per press
+	if (m_learnHave && now - m_learnAt > 1500.0)
+		finish(m_learnFirst, true);
+}
+
+void Fw4WebEditor::finishRange()
+{
+	MidiMap::Binding b;
+	b.cc = m_learnFirst.number;
+	b.channel = m_learnFirst.channel;
+	// a range too short to be the pedal's travel: the whole one
+	if (m_learnHi - m_learnLo >= 16)
+		b.lo = m_learnLo, b.hi = m_learnHi;
+	b.invert = Fw4Processor::midiMap().get(MidiMap::Expression).invert;
+	endLearn(&b);
+}
+
+float Fw4WebEditor::shownKnob(const int _i) const
+{
+	// The pedal plays every knob between its heel-down and toe-down setting (see Machine::ExpressionAdc): a knob whose
+	// two settings differ turns with the pedal. Where they are the same, or with no pedal, the knob shows its parameter
+	const float v = knobParam(_i)->getValue();
+	if (param(Fw4Processor::PedalId)->getValue() < 0.5f || !m_proc.booted())
+		return v;
+	const int heel = m_proc.playing()[static_cast<size_t>(_i) + 1], toe = m_proc.playingToe()[static_cast<size_t>(_i) + 1];
+	if (heel == toe)
+		return v;
+	// the pedal's position as the firmware has it: its readings over the whole range it has been moved through
+	const int adc = static_cast<int>(std::lround(param(Fw4Processor::ExpressionId)->getValue() * dl4::Machine::ExpressionToe));
+	const int pos = std::min(63, (adc >> 2) * 63 / (dl4::Machine::ExpressionToe >> 2));
+	const float plays = static_cast<float>(heel) + static_cast<float>((toe - heel) * pos) / 63.0f;
+	// at an end, the parameter itself (the firmware keeps 6 bits of it)
+	return std::lround(plays) == std::lround(v * 63.0f) ? v : plays / 63.0f;
+}
+
+void Fw4WebEditor::pedalToEnd()
+{
+	// Between heel and toe a knob would set one end while the effect plays a blend of both: the pedal goes to the end
+	// whose setting the knob sets (the same halves as the firmware's), so that what it shows is what plays
+	if (param(Fw4Processor::PedalId)->getValue() < 0.5f)
+		return;
+	auto* e = param(Fw4Processor::ExpressionId);
+	const float v = e->getValue();
+	if (v <= 0.0f || v >= 1.0f)
+		return;
+	const bool toe = (static_cast<int>(std::lround(v * dl4::Machine::ExpressionToe)) >> 2) >= 32;
+	e->beginChangeGesture();
+	e->setValueNotifyingHost(toe ? 1.0f : 0.0f);
+	e->endChangeGesture();
+}
+
+void Fw4WebEditor::endLearn(const MidiMap::Binding* _learned)
+{
+	const int target = m_proc.learning();
+	m_proc.setLearning(-1);
+	m_learnHave = false;
+	if (_learned != nullptr && target >= 0)
+		Fw4Processor::setMidiBinding(target, *_learned);
+	call("learned", {target, _learned != nullptr ? MidiMap::describe(*_learned) : juce::String()});
+}
+
 void Fw4WebEditor::pushAll()
 {
 	if (!m_loaded)
@@ -277,6 +500,9 @@ void Fw4WebEditor::pushAll()
 	m_sentModel = -1;
 	m_sentInput = -1;
 	m_sentNames = -1;
+	m_sentPedal = -1;
+	m_sentExpression = -1.0f;
+	m_sentMidi.clear();
 	m_sentKnobs.fill(-1.0f);
 	m_sentLeds = 0xffffffff;
 	m_ledsDueMs = 0.0;
@@ -353,7 +579,7 @@ void Fw4WebEditor::timerCallback()
 	// parameters changed by the host (automation, presets, the generic editor)
 	for (int i = 0; i < Fw4Processor::NumKnobs; ++i)
 	{
-		const float v = knobParam(i)->getValue();
+		const float v = shownKnob(i);
 		if (!m_dragging[static_cast<size_t>(i)] && std::abs(v - m_sentKnobs[static_cast<size_t>(i)]) > 1.0e-4f)
 		{
 			m_sentKnobs[static_cast<size_t>(i)] = v;
@@ -373,6 +599,37 @@ void Fw4WebEditor::timerCallback()
 		m_sentInput = input;
 		call("setInput", {input});
 	}
+
+	// the expression pedal
+	if (const int pedal = param(Fw4Processor::PedalId)->getValue() > 0.5f ? 1 : 0; pedal != m_sentPedal)
+	{
+		m_sentPedal = pedal;
+		call("setPedal", {pedal == 1});
+	}
+	if (const float v = param(Fw4Processor::ExpressionId)->getValue(); !m_exprDragging && std::abs(v - m_sentExpression) > 1.0e-4f)
+	{
+		m_sentExpression = v;
+		call("setExpression", {v});
+	}
+
+	// the MIDI map, one for every instance: what works each control, in the order of MidiMap::Target
+	if (const auto& map = Fw4Processor::midiMap(); map.toJson() != m_sentMidi)
+	{
+		m_sentMidi = map.toJson();
+		juce::Array<juce::var> list;
+		for (int t = 0; t < MidiMap::NumTargets; ++t)
+		{
+			const auto b = map.get(t);
+			auto* o = new juce::DynamicObject();
+			o->setProperty("text", MidiMap::describe(b));
+			o->setProperty("latching", b.latching);
+			o->setProperty("invert", b.invert);
+			o->setProperty("full", b.fullRange());
+			list.add(juce::var(o));
+		}
+		call("setMidi", {juce::var(list)});
+	}
+	pollLearn();
 
 	// one setting for every instance: another editor that changes it changes this one too
 	if (const int names = Fw4Processor::modelKnobNames() ? 1 : 0; names != m_sentNames)

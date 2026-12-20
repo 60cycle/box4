@@ -21,6 +21,9 @@ namespace
 	// after the move and on the MM4 sometimes again ~110 ms after it. Those gaps click, so the input plays dry meanwhile
 	constexpr uint64_t g_duckFrames = secondsToFrames(0.14);
 	constexpr float g_duckStep = 1.0f / 234.0f;					// into the dry input and back in 5 ms
+	// an expression pedal that is plugged in goes to heel and toe for this long each: the firmware reads the input
+	// every ~20 ms
+	constexpr uint64_t g_sweepStep = secondsToFrames(0.04);
 	juce::File g_settingsFile;									// see setSettingsFile
 }
 
@@ -31,6 +34,7 @@ Fw4Processor::Fw4Processor()
 	, m_state(*this, nullptr, "FW4", createLayout())
 {
 	m_bootDone.signal();
+	midiMap();	// read from the settings file here, never by the audio thread
 	// a new instance starts with the unit used last, or the first one installed, and with every unit as it was
 	// left, by whichever instance changed it last. A state the host restores then takes the place of all this
 	setMemory([](const juce::String& _key) { return settings().getValue(_key); });
@@ -82,6 +86,42 @@ void Fw4Processor::setModelKnobNames(const bool _on)
 	settings().saveIfNeeded();
 }
 
+MidiMap& Fw4Processor::midiMapToChange()
+{
+	static MidiMap map;
+	static const bool read = [] { map.fromJson(settings().getValue("midi")); return true; }();
+	juce::ignoreUnused(read);
+	return map;
+}
+
+const MidiMap& Fw4Processor::midiMap()
+{
+	return midiMapToChange();
+}
+
+void Fw4Processor::setMidiBinding(const int _target, const MidiMap::Binding& _b)
+{
+	midiMapToChange().set(_target, _b);
+	settings().setValue("midi", midiMapToChange().toJson());
+	settings().saveIfNeeded();
+}
+
+void Fw4Processor::resetMidiMap()
+{
+	midiMapToChange().reset();
+	settings().removeValue("midi");
+	settings().saveIfNeeded();
+}
+
+int Fw4Processor::takeMidiEvents(MidiEvent* _out, const int _max)
+{
+	const auto r = m_midiFifo.read(_max);
+	int n = 0;
+	for (int i = 0; i < r.blockSize1; ++i) _out[n++] = m_midiRing[static_cast<size_t>(r.startIndex1 + i)];
+	for (int i = 0; i < r.blockSize2; ++i) _out[n++] = m_midiRing[static_cast<size_t>(r.startIndex2 + i)];
+	return n;
+}
+
 void Fw4Processor::setSettingsFile(const juce::File& _file)
 {
 	g_settingsFile = _file;
@@ -97,6 +137,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout Fw4Processor::createLayout()
 	for (int k = 0; k < NumKnobs; ++k)
 		l.add(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID{KnobIds[k], 1}, names[k], juce::NormalisableRange<float>(0.0f, 1.0f), 0.5f));
 	l.add(std::make_unique<juce::AudioParameterChoice>(juce::ParameterID{InputId, 1}, "Input", juce::StringArray{"Auto", "Stereo"}, InputAuto));
+	l.add(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{PedalId, 1}, "Expression Pedal", false));
+	l.add(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID{ExpressionId, 1}, "Expression", juce::NormalisableRange<float>(0.0f, 1.0f), 0.0f));
 	return l;
 }
 
@@ -201,11 +243,14 @@ bool Fw4Processor::startUnit(const dl4::Product _p, const bool _gesture)
 
 	// the running unit's EEPROM and preset are in the memory already: the audio thread copies them every ~0.35 s
 	std::optional<Eeprom> eeprom;
+	std::optional<Toe> toe;
 	int preset;
 	{
 		const juce::SpinLock::ScopedLockType sl(m_memoryLock);
 		if (m_haveEeprom[u])
 			eeprom = m_eeproms[u];
+		if (m_haveToe[u])
+			toe = m_toes[u];
 		preset = m_presets[u];
 		m_memoryWriter[u] = id;
 	}
@@ -213,11 +258,11 @@ bool Fw4Processor::startUnit(const dl4::Product _p, const bool _gesture)
 	m_romStatus = juce::String(image.name);
 	settings().setValue("unit", static_cast<int>(image.product));
 	settings().saveIfNeeded();
-	m_bootPool.addJob([this, image = std::move(image), eeprom, preset, id] { bootUnit(image, eeprom, preset, id); });
+	m_bootPool.addJob([this, image = std::move(image), eeprom, toe, preset, id] { bootUnit(image, eeprom, toe, preset, id); });
 	return true;
 }
 
-void Fw4Processor::bootUnit(const dl4::Image& _image, const std::optional<Eeprom>& _eeprom, const int _preset, const uint32_t _id)
+void Fw4Processor::bootUnit(const dl4::Image& _image, const std::optional<Eeprom>& _eeprom, const std::optional<Toe>& _toe, const int _preset, const uint32_t _id)
 {
 	collectRetired();
 	if (m_bootId.load() != _id)
@@ -243,6 +288,17 @@ void Fw4Processor::bootUnit(const dl4::Image& _image, const std::optional<Eeprom
 	u->actions.push_back({secondsToFrames(0.8), 3});
 	u->actions.push_back({secondsToFrames(1.0), 1});
 	u->actions.push_back({secondsToFrames(1.1), 2});
+	// A plugged-in expression pedal stood at heel so far, so that the knobs set the heel-down settings. The selector's
+	// move loaded the model's own toe-down settings: at toe the knobs move onto those the unit had, then the pedal
+	// goes where it stands. Heel and toe, once each, also give the firmware the pedal's whole range
+	if (_toe)
+		for (size_t k = 0; k < NumKnobs; ++k)
+			u->toeAdc[k] = static_cast<int>(std::lround(static_cast<float>((*_toe)[k]) / 63.0f * 255.0f));
+	u->haveToe = _toe.has_value();
+	u->actions.push_back({secondsToFrames(1.2), 4});
+	u->actions.push_back({secondsToFrames(1.25), 5});
+	u->actions.push_back({secondsToFrames(1.3), 6});
+	u->actions.push_back({secondsToFrames(1.35), 7});
 	applyControls(*u, panelNow(), true);
 	turnSelector(*u, nextTo(u->appliedModel));
 
@@ -250,7 +306,7 @@ void Fw4Processor::bootUnit(const dl4::Image& _image, const std::optional<Eeprom
 	{
 		const auto s = u->machine->liveSettings();
 		for (size_t k = 0; k < s.knobs.size(); ++k)
-			if (s.knobs[k] != u->appliedAdc[k] >> 2)
+			if (s.knobs[k] != u->panelAdc[k] >> 2)
 				return false;
 		return s.model == u->appliedModel;
 	};
@@ -325,6 +381,10 @@ void Fw4Processor::copyMemory(Unit& _u)
 		m_eeproms[p] = _u.machine->eeprom();
 		m_haveEeprom[p] = true;
 		m_presets[p] = _u.preset;
+		const auto toe = _u.machine->toeSettings();
+		for (size_t k = 0; k < NumKnobs; ++k)
+			m_toes[p][k] = toe.knobs[k];
+		m_haveToe[p] = true;
 	}
 }
 
@@ -334,6 +394,8 @@ Fw4Processor::Panel Fw4Processor::panelNow() const
 	p.model = static_cast<int>(m_state.getRawParameterValue("model")->load());
 	for (int k = 0; k < NumKnobs; ++k)
 		p.knobs[static_cast<size_t>(k)] = m_state.getRawParameterValue(KnobIds[k])->load();
+	p.pedal = m_state.getRawParameterValue(PedalId)->load() >= 0.5f;
+	p.expression = m_state.getRawParameterValue(ExpressionId)->load();
 	return p;
 }
 
@@ -444,6 +506,58 @@ void Fw4Processor::applyControls(Unit& _u, const Panel& _panel, const bool _forc
 			_u.duckUntil = _u.frame + g_duckFrames;
 		}
 	}
+	applyExpression(_u, _panel, _force);
+}
+
+void Fw4Processor::applyExpression(Unit& _u, const Panel& _panel, const bool _force)
+{
+	// The firmware takes the expression input as it comes (see Machine::ExpressionAdc): with no pedal the jack reads
+	// ExpressionNone, and a pedal plays heel to toe over the range of readings the firmware has seen since it was
+	// plugged in, which starts narrow
+	using M = dl4::Machine;
+	auto& m = *_u.machine;
+	const int want = _panel.pedal ? juce::jlimit(0, static_cast<int>(M::ExpressionToe), static_cast<int>(std::lround(_panel.expression * M::ExpressionToe)))
+		: M::ExpressionNone;
+	auto put = [&](const int _adc)
+	{
+		m.setAdc(M::ExpressionAdc, static_cast<uint8_t>(_adc));
+		_u.exprAdc = _adc;
+	};
+	if (_force)
+	{
+		// startup: a pedal stands at heel while the knobs move onto the panel, so that they set the heel-down settings
+		// and the toe-down ones stay those of the preset. It goes across its range once they have (startup step 4)
+		_u.exprSweep = 0;
+		put(want == M::ExpressionNone ? M::ExpressionNone : M::ExpressionHeel);
+		return;
+	}
+	if (_u.exprSweep != 0 && want != M::ExpressionNone)
+	{
+		if (_u.frame < _u.exprSweepAt)
+			return;
+		if (_u.exprSweep == 1)
+		{
+			put(M::ExpressionToe);
+			_u.exprSweep = 2;
+			_u.exprSweepAt = _u.frame + g_sweepStep;
+			return;
+		}
+		_u.exprAdc = -1;	// across: on to where the pedal stands
+	}
+	_u.exprSweep = 0;
+	if (want == _u.exprAdc)
+		return;
+	if (want != M::ExpressionNone && _u.exprAdc == M::ExpressionNone)
+	{
+		// plugged in: heel, then toe, so that the pedal's travel is the firmware's whole range. The effect would play
+		// both on the way: the input plays in its place meanwhile
+		put(M::ExpressionHeel);
+		_u.exprSweep = 1;
+		_u.exprSweepAt = _u.frame + g_sweepStep;
+		_u.duckUntil = std::max(_u.duckUntil, _u.frame + g_duckFrames);
+		return;
+	}
+	put(want);
 }
 
 void Fw4Processor::turnSelector(Unit& _u, const int _model)
@@ -478,6 +592,35 @@ void Fw4Processor::startupSteps(Unit& _u)
 		else if (a.kind == 3)
 		{
 			turnSelector(_u, _u.appliedModel);
+		}
+		else if (a.kind >= 4 && _u.exprAdc != dl4::Machine::ExpressionNone)
+		{
+			// the expression pedal, plugged in: see bootUnit
+			using M = dl4::Machine;
+			if (a.kind == 4)
+			{
+				m.setAdc(M::ExpressionAdc, M::ExpressionToe);
+				_u.exprAdc = M::ExpressionToe;
+			}
+			else if (a.kind == 7)
+			{
+				_u.exprSweep = 2;	// at toe: on to where it stands
+				_u.exprSweepAt = _u.frame;
+			}
+			else if (_u.haveToe)
+			{
+				// the pedal's knobs then read the toe-down settings, and the firmware plays the panel's at heel
+				for (size_t k = 0; k < NumKnobs; ++k)
+				{
+					const int adc = a.kind == 5 ? _u.toeAdc[k] ^ 0x10 : _u.toeAdc[k];
+					m.setAdc(KnobAdc[k], static_cast<uint8_t>(adc));
+					if (a.kind == 6)
+					{
+						_u.detached[k] = _u.toeAdc[k] != _u.appliedAdc[k];
+						_u.appliedAdc[k] = _u.toeAdc[k];
+					}
+				}
+			}
 		}
 	}
 }
@@ -732,10 +875,14 @@ void Fw4Processor::runMachine(size_t _frames)
 	const auto leds = m.leds();
 	m_leds.store(leds);
 	{
-		const auto s = m.liveSettings();
-		uint64_t v = s.model;
-		for (const auto k : s.knobs) v = v << 8 | k;
-		m_playing.store(v);
+		auto pack = [](const dl4::Machine::Settings& _s)
+		{
+			uint64_t v = static_cast<uint64_t>(_s.model);
+			for (const auto k : _s.knobs) v = v << 8 | k;
+			return v;
+		};
+		m_playing.store(pack(m.liveSettings()));
+		m_playingToe.store(pack(m.toeSettings()));
 	}
 	m_engaged.store(m.effectEngaged());
 	m_booted.store(m.dspRunning());
@@ -761,9 +908,66 @@ void Fw4Processor::runMachine(size_t _frames)
 	}
 }
 
-void Fw4Processor::processBlock(juce::AudioBuffer<float>& _buffer, juce::MidiBuffer&)
+void Fw4Processor::handleMidi(const juce::MidiBuffer& _midi)
+{
+	if (_midi.isEmpty())
+		return;
+	const bool learning = m_learnTarget.load() >= 0;
+	const auto& map = midiMap();
+	auto set = [this](const char* _id, const float _v)
+	{
+		auto* p = m_state.getParameter(_id);
+		if (std::abs(p->getValue() - _v) > 1.0e-6f)
+			p->setValueNotifyingHost(_v);
+	};
+	for (const auto meta : _midi)
+	{
+		const auto msg = meta.getMessage();
+		const bool program = msg.isProgramChange();
+		if (!program && !msg.isController())
+			continue;
+		const int channel = msg.getChannel();
+		const int number = program ? msg.getProgramChangeNumber() : msg.getControllerNumber();
+		const int value = program ? 127 : msg.getControllerValue();
+		if (learning)
+		{
+			if (const auto w = m_midiFifo.write(1); w.blockSize1 > 0)
+				m_midiRing[static_cast<size_t>(w.startIndex1)] = {program, channel, number, value};
+			continue;
+		}
+		const auto hit = program ? map.program(channel, number) : map.controller(channel, number);
+		if (MidiMap::isSwitch(hit.target))
+		{
+			// as the UI's switches: down, then up. A program change or a latching switch is one press
+			constexpr int states[4] = {FsA, FsB, FsC, FsTap};
+			const int state = states[hit.target - MidiMap::Switch1];
+			if (program || hit.latching)
+			{
+				footswitch(state, true);
+				footswitch(state, false);
+			}
+			else if (value < 64)
+				footswitch(state, false);
+			else if (m_downState.load() != state)	// some pedals repeat the value while held
+				footswitch(state, true);
+		}
+		else if (hit.target == MidiMap::Expression)
+		{
+			set(PedalId, 1.0f);		// a pedal that moves is plugged in
+			set(ExpressionId, map.scale(hit.target, value));
+		}
+		else if (MidiMap::isKnob(hit.target))
+		{
+			set(KnobIds[hit.target - MidiMap::Knob1], map.scale(hit.target, value));
+		}
+	}
+}
+
+void Fw4Processor::processBlock(juce::AudioBuffer<float>& _buffer, juce::MidiBuffer& _midi)
 {
 	juce::ScopedNoDenormals noDenormals;
+	handleMidi(_midi);
+	_midi.clear();
 	const int n = _buffer.getNumSamples();
 	const int chIn = getTotalNumInputChannels(), chOut = getTotalNumOutputChannels();
 	if (n == 0 || chOut == 0)
@@ -902,6 +1106,13 @@ Fw4Processor::Memory Fw4Processor::memory() const
 			r.emplace_back("preset_" + id, juce::String(m_presets[i]));
 		if (m_haveEeprom[i])
 			r.emplace_back("eeprom_" + id, juce::Base64::toBase64(m_eeproms[i].data(), sizeof(m_eeproms[i])));
+		if (m_haveToe[i])
+		{
+			juce::StringArray toe;
+			for (const int k : m_toes[i])
+				toe.add(juce::String(k));
+			r.emplace_back("toe_" + id, toe.joinIntoString(" "));
+		}
 	}
 	return r;
 }
@@ -913,6 +1124,7 @@ void Fw4Processor::setMemory(const std::function<juce::String(const juce::String
 		const auto i = static_cast<size_t>(u);
 		const juce::String id = RomLibrary::unitId(static_cast<dl4::Product>(u));
 		const auto panel = juce::StringArray::fromTokens(_get("panel_" + id), " ", "");
+		const auto toe = juce::StringArray::fromTokens(_get("toe_" + id), " ", "");
 		const auto preset = _get("preset_" + id);
 		juce::MemoryOutputStream eeprom;
 		const auto text = _get("eeprom_" + id);
@@ -928,6 +1140,12 @@ void Fw4Processor::setMemory(const std::function<juce::String(const juce::String
 		}
 		if (preset.isNotEmpty())
 			m_presets[i] = juce::jlimit(0, static_cast<int>(FsD), preset.getIntValue());
+		if (toe.size() == NumKnobs)
+		{
+			for (int k = 0; k < NumKnobs; ++k)
+				m_toes[i][static_cast<size_t>(k)] = juce::jlimit(0, 63, toe[k].getIntValue());
+			m_haveToe[i] = true;
+		}
 		if (haveEeprom)
 		{
 			std::memcpy(m_eeproms[i].data(), eeprom.getData(), sizeof(m_eeproms[i]));
@@ -991,7 +1209,7 @@ void Fw4Processor::setStateInformation(const void* _data, const int _size)
 		return tree.getProperty(preset ? juce::String("preset") : _key).toString();
 	});
 	for (int i = tree.getNumProperties(); i-- > 0;)
-		if (const auto name = tree.getPropertyName(i).toString(); name == "unit" || name.startsWith("preset") || name.startsWith("panel_") || name.startsWith("eeprom_"))
+		if (const auto name = tree.getPropertyName(i).toString(); name == "unit" || name.startsWith("preset") || name.startsWith("panel_") || name.startsWith("eeprom_") || name.startsWith("toe_"))
 			tree.removeProperty(name, nullptr);
 	m_state.replaceState(tree);
 	if (single)
