@@ -73,6 +73,34 @@ A project saves all of this for the three pedals, and which one is chosen. It ne
 
 The plugin also remembers how you left the pedals when no project restores them: a new instance, or the standalone app after a restart, starts with the pedal you used last and all three as they were. This is kept in `Box4.settings`, in the folder that holds `roms`.
 
+## Expression pedal
+
+The pedals have an expression pedal input, and Box4 has a pedal for it beside the box: the **treadle** on the right.
+
+- **Pedal: Out** (the default) is an empty jack. Each knob then sets one setting, as on the pedal with nothing plugged in.
+- Drag the treadle to rock the pedal (Shift for fine control), or click **Pedal: In**. Plugged in, every knob has two settings, one for heel down and one for toe down, and the pedal blends between them. While the treadle is in its lower half the knobs set the heel-down settings, in its upper half the toe-down ones; the line under the treadle says which.
+- To set one up: treadle at heel, set the knobs; rock to toe, set them again. Hold a preset switch for 3 seconds to store both in that preset.
+- Pulling the pedal out makes the toe-down settings the same as the heel-down ones, as the pedal's firmware does.
+- The knobs show what plays: when the pedal moves, a knob whose heel and toe settings differ turns with it. Take hold of a knob while the treadle is between heel and toe, and the treadle goes to the end whose setting that knob sets (heel from its lower half, toe from its upper half), so that the knob shows what you hear as you turn it.
+- The pedal's position is a parameter (**Expression**), so the host can automate it, and so is **Expression Pedal** (plugged in or not). Both are saved with the project, and so are the toe-down settings of each pedal.
+
+## MIDI
+
+A MIDI foot controller can work the four switches, the expression pedal and the knobs. In the standalone app, choose the MIDI input under **Options**; in a DAW, route a MIDI track to Box4. The Audio Unit takes no MIDI: as a MIDI effect, Logic would no longer find it in projects made with earlier versions. Use the VST3 for MIDI there, or the host's automation of the parameters.
+
+Out of the box, on any MIDI channel:
+
+| Control | MIDI |
+|---|---|
+| Switch A, B, C, TAP / D | CC 80, 81, 82, 83, or program change 0, 1, 2, 3 |
+| Expression pedal | CC 11; it plugs the pedal in when it moves |
+| Knobs | none |
+
+- **Right-click** a switch, a knob or the treadle to change this: **Learn MIDI…**, then press the switch or move the control on your MIDI device (Esc cancels). **Forget MIDI** takes it away; **All MIDI back to the defaults** restores the table above.
+- **Expression pedal range:** not every MIDI pedal sends all of 0 to 127. Right-click the treadle, choose **Learn MIDI pedal and its range…**, then rock your pedal from heel to toe and back and hold it still; Box4 takes the controller it sends and the lowest and highest values as heel and toe (Enter ends it at once). **Invert** is for a pedal that sends its highest value at heel; **Full range** forgets a learned range. Knobs have **Invert** too.
+- A switch's CC is held down while the value is 64 or more and lets go below that, as your foot on the pedal's own switch, so holding it 3 seconds stores a preset. Some foot controllers send one message per press, or on and off on alternate presses: for those, tick **Latching switch** in the menu, and every message is one press. Learning a switch sets this for you: press and let go, and Box4 sees which kind it is.
+- The MIDI settings are the same for every instance and project, and are kept in `Box4.settings`.
+
 ## Getting the firmware image (from your own pedal)
 
 The firmware is a 64 KB EPROM (27C512 type, 28-pin, in a socket) on the pedal's main board.
@@ -95,7 +123,6 @@ To find out, Box4 asks GitHub for the latest release, at most once a day and onl
 - Latency is about half a millisecond (22 samples at 48 kHz), reported to the host.
 - The MM4 and FM4 model names follow the order printed on the pedals. Which sound sits at which position has not been compared with a real unit.
 - The power-up options of the pedals (alternate bypass with trails, restoring the factory presets) cannot be reached.
-- There is no expression pedal input yet.
 
 ## Building
 

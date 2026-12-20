@@ -38,7 +38,10 @@ juce_add_plugin(FW4
 	BUNDLE_ID io.github.60cycle.box4
 	FORMATS VST3 AU Standalone	# AU exists on macOS only; JUCE leaves it out elsewhere
 	IS_SYNTH FALSE
-	NEEDS_MIDI_INPUT FALSE
+	NEEDS_MIDI_INPUT TRUE	# a MIDI pedal works the footswitches, the expression pedal and the knobs
+	# An AU that takes MIDI would be a music effect (aumf), which Logic takes for another plugin than the effect (aufx)
+	# that projects made with earlier versions have: the AU stays an effect, and gets no MIDI
+	AU_MAIN_TYPE kAudioUnitType_Effect
 	NEEDS_MIDI_OUTPUT FALSE
 	EDITOR_WANTS_KEYBOARD_FOCUS FALSE
 	COPY_PLUGIN_AFTER_BUILD FALSE
@@ -56,6 +59,7 @@ target_sources(FW4 PRIVATE
 	Source/PluginEditor.cpp Source/PluginEditor.h
 	Source/WebEditor.cpp Source/WebEditor.h
 	Source/RomLibrary.cpp Source/RomLibrary.h
+	Source/MidiMap.cpp Source/MidiMap.h
 	Source/UpdateCheck.h
 	Source/Resampler.h)
 
