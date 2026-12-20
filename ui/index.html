@@ -16,61 +16,92 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); 
 /* Two layouts, and the page takes the one that comes out larger in the window (fit() at the end of the script):
    wide, as on the pedals (selector and knobs side by side), and narrow, for narrower windows (knobs under the
    selector). Each lays out at its own size and scales to fit */
-#stage { position: absolute; left: 50%; top: 50%; width: 1112px; height: 640px; transform-origin: 50% 50%;
-  display: flex; flex-direction: column; }
-body.narrow #stage { width: 832px; height: 790px; }
+#stage { position: absolute; left: 50%; top: 50%; width: 1112px; height: 612px; transform-origin: 50% 50%;
+  display: flex; flex-direction: column; gap: 12px; }
+body.narrow #stage { width: 832px; height: 762px; }
 /* the pedal, and the expression pedal beside it */
-#main { flex: 1; min-height: 0; display: flex; gap: 14px; }
+#main { position: relative; flex: 1; min-height: 0; display: flex; gap: 14px; }
 
-/* bar above the pedal: name and units at the left, buttons at the right */
-#bar { height: 48px; flex: none; display: flex; align-items: center; gap: 10px; padding: 0 6px 4px; color: var(--muted); font-size: calc(15px * var(--m, 1)); white-space: nowrap; }
-#bar .gap { flex: 1; }
-#bar .name { color: var(--ink); font-weight: 700; letter-spacing: .1em; font-size: calc(16px * var(--m, 1)); margin-right: 8px; }
-#units { display: flex; gap: 2px; }
-#units button { font: inherit; letter-spacing: .06em; padding: 6px 13px; border: 1px solid #34363a; background: transparent; color: var(--muted); cursor: pointer; }
-#units button:first-child { border-radius: 3px 0 0 3px; } #units button:last-child { border-radius: 0 3px 3px 0; }
-#units button.on { background: #2a2c30; color: var(--ink); border-color: #4a4d52; }
-#units button:disabled { opacity: .35; cursor: default; }
-#add, #about { font: inherit; padding: 6px 12px; border: 1px solid #34363a; border-radius: 3px; background: transparent; color: var(--ink); cursor: pointer; }
-#add:hover, #about:hover, #units button:not(:disabled):hover { border-color: #5a5d63; }
-/* a newer release is out: the plugin found it (see plugin/Source/UpdateCheck.h). It stands at the right of the
-   status line under the pedal, where there is room in both layouts (the bar is full in the narrow one). Light on
-   dark, so that it is seen: the left part opens the release page, the x skips that version */
-#update { display: flex; flex: none; margin-left: 12px; white-space: nowrap; }
-#update[hidden] { display: none; }
-#update button { font: inherit; padding: 6px 12px; border: 1px solid var(--ink); background: var(--ink); color: var(--bg); font-weight: 600; cursor: pointer; }
-#update button:hover { background: #fff; border-color: #fff; }
-#updateOpen { border-radius: 3px 0 0 3px; }
-#update #updateSkip { border-radius: 0 3px 3px 0; border-left-color: rgba(0,0,0,.25); padding-inline: 9px; }
-/* narrow: the bar's buttons closer together, so that they all fit */
-body.narrow #bar { gap: 6px; }
-body.narrow #bar .name { margin-right: 4px; }
-body.narrow #units button { padding-inline: 9px; }
-body.narrow #add, body.narrow #about, body.narrow #input, body.narrow #names { padding-inline: 8px; }
-/* Input: one button, Auto or Stereo, and Names: Model or Panel; each as wide as its longer text, so nothing moves */
-#input, #names { display: inline-grid; font: inherit; padding: 6px 12px; border: 1px solid #34363a; border-radius: 3px; background: transparent;
-  color: var(--ink); cursor: pointer; white-space: nowrap; }
-#input > *, #names > * { grid-area: 1 / 1; text-align: left; }
-#input .v, #names .v { color: var(--muted); }
-#input:hover, #names:hover { border-color: #5a5d63; }
-/* status, under the pedal, by the switches it is about: the pedal's state as a pill, then what the switches do
-   about it. Both are as wide as the longest text they can show (hidden .sz copies set the size), so nothing moves
-   when the text changes */
-#foot { height: 44px; flex: none; display: flex; align-items: center; padding: 4px 0 0; color: var(--muted); font-size: calc(15px * var(--m, 1)); }
-#status { position: relative; flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; gap: 12px; white-space: nowrap; }
-#state, #hint { display: inline-grid; min-width: 0; }
-#state > *, #hint > * { grid-area: 1 / 1; }
+/* The bar above the pedal: the pedals at the left, the pedal's state in the middle (the display), then MIDI and the
+   settings. Every control in it is a fixed height with its text in a span, centred on its capitals (end of the style) */
+#bar { position: relative; z-index: 6; height: 52px; flex: none; display: flex; align-items: center; gap: 10px; padding: 0 2px;
+  color: var(--muted); font-size: calc(14px * var(--m, 1)); white-space: nowrap; }
+#bar .name { color: var(--ink); font-weight: 700; letter-spacing: .12em; font-size: calc(16px * var(--m, 1)); margin-right: 6px; }
+.btn { display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 12px; border: 1px solid #34363a; border-radius: 6px;
+  background: transparent; color: var(--ink); font: inherit; cursor: pointer; white-space: nowrap; }
+.btn:hover { border-color: #5a5d63; background: rgba(255,255,255,.03); }
+.btn.icon { width: 34px; padding: 0; justify-content: center; }
+.btn:disabled { opacity: .35; pointer-events: none; }
+.btn svg, .units svg, .mi svg { width: 16px; height: 16px; flex: none; }
+/* the pedals: one each, in its colour; one with no image yet offers to add it */
+.units { display: flex; gap: 3px; padding: 3px; border-radius: 9px; background: #0f1012; border: 1px solid #2c2e32; }
+.units button { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px; border: 0; border-radius: 6px; background: transparent;
+  color: var(--muted); font: inherit; letter-spacing: .05em; cursor: pointer; }
+.units button .c { width: 10px; height: 10px; border-radius: 3px; flex: none; }
+.units button:hover { color: var(--ink); }
+.units button.on { background: #2a2c30; color: var(--ink); box-shadow: inset 0 1px 0 rgba(255,255,255,.06), 0 1px 3px rgba(0,0,0,.5); }
+.units button.add { height: 30px; border: 1px dashed #44474c; color: #6a6d73; }
+.units button.add:hover { color: var(--ink); border-color: var(--muted); }
+body.narrow .units button { padding: 0 9px; }
+/* The display: the pedal's state and what the switches do about it, or a passing note in their place (import results,
+   MIDI learn). The state is as wide as the longest it can be (hidden .sz copies set the size), so the hint never moves */
+#display { flex: 1 1 auto; min-width: 0; max-width: 470px; height: 40px; margin: 0 auto; display: flex; align-items: center; gap: 12px; padding: 0 14px;
+  border-radius: 8px; background: #0b0c0d; border: 1px solid #25272a; box-shadow: inset 0 2px 6px rgba(0,0,0,.6); }
+#display .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: #3b3d42; }
+#display .dot.on { background: #ff3b2f; box-shadow: 0 0 8px rgba(255,59,47,.6); }
+#display .dot.edit { background: #ffb02e; box-shadow: 0 0 8px rgba(255,176,46,.6); }
+#state { display: inline-grid; flex: none; color: var(--ink); font-weight: 700; letter-spacing: .03em; }
+#state > * { grid-area: 1 / 1; }
+body.narrow #state .sz { display: none; }	/* narrow: room for the hint before a steady place for it */
 .sz { visibility: hidden; }
-.txt { width: 0; min-width: 100%; overflow: hidden; text-overflow: ellipsis; }	/* fills the size, never sets it */
-#state { visibility: hidden; padding: 5px 12px; border-radius: 999px; background: #232528;
-  border: 1px solid #34363a; color: var(--ink); font-weight: 600; text-align: center; }
-#state.show { visibility: visible; }
-/* a passing note (import results) stands in for the hint. It may be longer than any hint: it has the width of
-   the line, and the pill makes way when the note needs its place (showNote) */
-#note { display: none; position: absolute; left: 0; top: 0; bottom: 0; max-width: 100%; align-items: center; color: var(--ink); }
-#note span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-#status.noting #note { display: flex; }
-#status.noting #hint, #status.wide #state { visibility: hidden; }
+#hint { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: calc(13px * var(--m, 1)); }
+#note { display: none; flex: 1; min-width: 0; color: var(--ink); font-size: calc(13px * var(--m, 1)); line-height: 1.2; white-space: normal;
+  overflow: hidden; display: none; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+#display.noting #note { display: -webkit-box; }
+#display.noting > :not(#note) { display: none; }
+#display:not(.show) > :not(#note) { visibility: hidden; }
+#display.mapping { border-color: rgba(255,176,46,.5); }
+/* a newer release is out: the plugin found it (see plugin/Source/UpdateCheck.h). Light on dark, so that it is seen:
+   the left part opens the release page, the x skips that version */
+#update { display: flex; flex: none; height: 28px; border-radius: 14px; background: var(--ink); overflow: hidden; }
+#update[hidden] { display: none; }
+#update button { display: flex; align-items: center; border: 0; background: none; color: var(--bg); font: inherit; font-size: calc(13px * var(--m, 1));
+  font-weight: 600; padding: 0 6px 0 12px; cursor: pointer; }
+#update #updateSkip { padding: 0 10px 0 4px; opacity: .55; font-size: 16px; }
+#update button:hover { opacity: 1; background: #fff; }
+/* MIDI: the map, and a light that blinks as MIDI comes in */
+#midiBtn .dot { width: 8px; height: 8px; border-radius: 50%; background: #3b3d42; transition: background .3s, box-shadow .3s; }
+#midiBtn .dot.flash { background: #ffb02e; box-shadow: 0 0 8px 1px rgba(255,176,46,.8); transition: none; }
+#midiBtn.on { background: #ffb02e; border-color: #ffb02e; color: #1a1406; }
+#midiBtn.on .dot { background: #1a1406; box-shadow: none; }
+#setBtn.on { background: #2a2c30; border-color: #4a4d52; }
+/* settings: what is set once, behind one button */
+#settings { position: absolute; z-index: 30; right: 0; top: 50px; width: 340px; padding: 6px 0; border-radius: 10px; background: #1b1c1f;
+  border: 1px solid #36383d; box-shadow: 0 18px 40px rgba(0,0,0,.6); color: var(--ink); white-space: normal; font-size: 14px; }
+#settings[hidden] { display: none; }
+#settings .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 16px; }
+#settings .row b { display: block; font-weight: 600; }
+#settings .row .l span { display: block; margin-top: 3px; font-size: 12px; color: var(--muted); line-height: 1.35; }
+#settings .sep { height: 1px; background: #2c2e32; margin: 6px 0; }
+#settings .mi { display: flex; align-items: center; gap: 10px; padding: 0 16px; height: 36px; cursor: pointer; }
+#settings .mi:hover { background: #26282b; }
+#settings .mi.off { opacity: .4; pointer-events: none; }
+#settings .mi .k { margin-left: auto; color: #6a6d73; font-size: 12px; }
+#settings .ver { padding: 6px 16px 4px; font-size: 12px; color: #6a6d73; }
+.seg { display: inline-flex; flex: none; padding: 2px; border-radius: 7px; background: #0f1012; border: 1px solid #2f3135; }
+.seg button { display: flex; align-items: center; height: 28px; border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 13px;
+  padding: 0 11px; border-radius: 5px; cursor: pointer; white-space: nowrap; }
+.seg button:hover { color: var(--ink); }
+.seg button.on { background: #2a2c30; color: var(--ink); box-shadow: inset 0 1px 0 rgba(255,255,255,.06), 0 1px 3px rgba(0,0,0,.4); }
+/* first time: a pointer to MIDI (the plugin says when) */
+#coach { position: absolute; z-index: 25; right: 30px; top: 58px; width: 310px; padding: 14px 16px 12px; border-radius: 10px; background: #f1efe7;
+  color: #1a1b1e; box-shadow: 0 16px 36px rgba(0,0,0,.55); font-size: 13px; line-height: 1.45; white-space: normal; }
+#coach::before { content: ""; position: absolute; top: -7px; right: 62px; width: 14px; height: 14px; background: #f1efe7; transform: rotate(45deg); }
+#coach[hidden] { display: none; }
+#coach b { display: block; font-size: 14px; margin-bottom: 4px; }
+#coach .acts { display: flex; gap: 8px; margin-top: 12px; justify-content: flex-end; }
+#coach .btn { height: 30px; border-color: #c9c7bf; color: #1a1b1e; }
+#coach .btn.pri { background: #1a1b1e; color: #f1efe7; border-color: #1a1b1e; }
 
 /* the enclosure */
 #pedal { position: relative; flex: 1; min-width: 0; min-height: 0; border-radius: 10px; padding: 28px 34px 0;
@@ -105,8 +136,8 @@ body.narrow .foot .sub { letter-spacing: .02em; }
    so that a word wider than the column stays centred under its knob */
 .cell .title { margin-top: 16px; max-width: 100%; min-width: min-content; font-size: calc(15px * (1 + (var(--m, 1) - 1) / 2));
   font-weight: 700; letter-spacing: .03em; line-height: 1.15; text-wrap: balance; min-height: 2.3em; }
-.cell .val { margin-top: 6px; height: 18px; font-size: calc(15px * var(--m, 1)); font-variant-numeric: tabular-nums; opacity: 0; transition: opacity .15s; }
-.cell.show .val { opacity: .85; transition: none; }
+.cell .val { margin-top: 6px; height: 18px; font-size: calc(15px * var(--m, 1)); font-variant-numeric: tabular-nums; opacity: .5; transition: opacity .15s; }
+.cell.show .val { opacity: .95; transition: none; }
 /* a knob that picks one of a few settings: it turns in steps, marked round it, and its setting is always named */
 .cell.stepped .val { opacity: .85; font-variant-numeric: normal; white-space: nowrap; }
 .knob .tick { position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px; border-radius: 50%;
@@ -138,27 +169,30 @@ body.narrow .foot .sub { letter-spacing: .02em; }
 .foot .sub { margin-top: 5px; font-size: calc(14px * var(--m, 1)); letter-spacing: .06em; opacity: .78; min-height: 17px; text-wrap: balance; }
 #unitname { position: absolute; right: 34px; top: 22px; font-size: calc(15px * var(--m, 1)); letter-spacing: .3em; opacity: .6; }
 
-/* expression pedal: plugged in or not, and a treadle to rock from heel (bottom) to toe (top). Which setting the knobs
-   change is said under it (see Machine::ExpressionAdc) */
-#exp { width: 118px; flex: none; display: flex; flex-direction: column; align-items: center; padding: 16px 0 14px; border-radius: 10px;
+/* expression pedal: plugged in or not, a treadle to rock from heel (bottom) to toe (top), and which setting the knobs
+   change (see Machine::ExpressionAdc): HEEL and TOE take the treadle to that end */
+#exp { width: 138px; flex: none; display: flex; flex-direction: column; align-items: stretch; gap: 10px; padding: 14px 12px 12px; border-radius: 10px;
   background: linear-gradient(180deg, #2b2d31 0%, #202124 100%); text-align: center;
   box-shadow: inset 0 1px 0 rgba(255,255,255,.08), inset 0 -2px 0 rgba(0,0,0,.25), 0 12px 30px rgba(0,0,0,.45); }
-#plug { display: inline-grid; font: inherit; font-size: calc(13px * var(--m, 1)); padding: 6px 10px; border: 1px solid #3a3c41; border-radius: 3px;
-  background: transparent; color: var(--ink); cursor: pointer; white-space: nowrap; }
-#plug > * { grid-area: 1 / 1; text-align: left; }
-#plug .v { color: var(--muted); }
-#plug:hover { border-color: #5a5d63; }
-#exp .end { margin-top: 12px; font-size: calc(12px * var(--m, 1)); letter-spacing: .14em; opacity: .7; }
-#exp .end + #tread { margin-top: 6px; }
-#tread { position: relative; flex: 1; width: 70px; margin-bottom: 6px; border-radius: 9px; cursor: ns-resize; touch-action: none; overflow: hidden;
+#exp .hd { font-size: calc(11px * var(--m, 1)); letter-spacing: .16em; color: var(--muted); font-weight: 600; }
+#exp .plug { display: flex; align-items: center; justify-content: space-between; font-size: calc(13px * var(--m, 1)); padding: 0 2px; cursor: pointer; }
+.tog { position: relative; width: 34px; height: 20px; flex: none; border-radius: 10px; background: #3a3c41; border: 0; padding: 0; cursor: pointer; transition: background .15s; }
+.tog::after { content: ""; position: absolute; left: 2px; top: 2px; width: 16px; height: 16px; border-radius: 50%; background: #d9d8d2; transition: transform .15s; }
+.tog.on { background: #4f9e4a; }
+.tog.on::after { transform: translateX(14px); background: #fff; }
+#tread { position: relative; flex: 1; margin: 0 14px; border-radius: 9px; cursor: ns-resize; touch-action: none; overflow: hidden;
   background: repeating-linear-gradient(180deg, #303236 0 7px, #1d1e21 7px 10px);
   box-shadow: inset 0 0 0 1px rgba(0,0,0,.55), inset 0 2px 6px rgba(0,0,0,.5), 0 4px 10px rgba(0,0,0,.35); }
 #tread .fill { position: absolute; left: 0; right: 0; bottom: 0; height: calc(var(--v, 0) * 100%); background: rgba(243,241,234,.13); pointer-events: none; }
 #tread .pos { position: absolute; left: 6px; right: 6px; height: 4px; bottom: calc(var(--v, 0) * (100% - 4px)); margin: 0; border-radius: 2px;
   background: var(--ink); box-shadow: 0 0 6px rgba(243,241,234,.5); pointer-events: none; }
-#exp .val { margin-top: 10px; height: 18px; font-size: calc(15px * var(--m, 1)); font-variant-numeric: tabular-nums; opacity: .85; }
-#exp .sets { margin-top: 2px; min-height: 2.4em; padding: 0 8px; font-size: calc(12px * var(--m, 1)); line-height: 1.2; color: var(--muted); }
-#exp.out #tread, #exp.out .end, #exp.out .val { opacity: .35; }
+#tread .end { position: absolute; left: 0; right: 0; font-size: calc(10px * var(--m, 1)); letter-spacing: .14em; font-weight: 600; color: rgba(243,241,234,.55); pointer-events: none; }
+#tread .end.toe { top: 7px; } #tread .end.heel { bottom: 7px; }
+#exp .val { height: 18px; font-size: calc(15px * var(--m, 1)); font-variant-numeric: tabular-nums; opacity: .85; }
+#exp .sets { margin-bottom: -4px; font-size: calc(11px * var(--m, 1)); color: var(--muted); }
+#exp .seg { width: 100%; }
+#exp .seg button { flex: 1; justify-content: center; padding: 0; font-size: calc(12px * var(--m, 1)); letter-spacing: .08em; }
+#exp.out #tread, #exp.out .val { opacity: .35; }
 #exp.out .pos { box-shadow: none; }
 
 /* MIDI: right-click a switch, a knob or the treadle. While one learns, it is ringed */
@@ -175,6 +209,31 @@ body.narrow .foot .sub { letter-spacing: .02em; }
 @keyframes learn { 50% { outline-color: rgba(255,176,46,.25); } }
 .learning { outline: 3px solid #ffb02e; outline-offset: 6px; animation: learn 1s ease-in-out infinite; }
 .knob.learning, .sw.learning { border-radius: 50%; }
+
+/* MIDI map: every switch, knob and the treadle shows what works it, and a click learns. The rest of the face dims */
+.chip { position: absolute; z-index: 4; pointer-events: none; height: 22px; padding: 0 8px; display: flex; align-items: center; border-radius: 11px;
+  font-size: calc(12px * var(--m, 1)); font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums;
+  background: #2b2312; color: #ffb02e; border: 1px solid rgba(255,176,46,.45); }
+.chip.none { background: rgba(15,16,18,.55); color: #c8c6bf; border: 1px dashed rgba(243,241,234,.4); }
+body:not(.mapping) .chip { display: none; }
+.mapping #sel, .mapping .rule, .mapping #unitname, .mapping .foot .sub, .mapping .led, .mapping .cell .val, .mapping .knob .tick { opacity: .3; }
+.mapping .knob, .mapping .sw, .mapping #tread { cursor: pointer; }
+.mapping .knob:hover, .mapping .sw:hover { outline: 2px dashed #ffb02e; outline-offset: 7px; border-radius: 50%; }
+.mapping #tread:hover { outline: 2px dashed #ffb02e; outline-offset: 5px; }
+#banner { position: absolute; z-index: 10; left: 50%; top: -9px; transform: translateX(-50%); display: none; align-items: center; gap: 14px; height: 40px;
+  padding: 0 6px 0 16px; border-radius: 20px; background: #221a0b; border: 1px solid rgba(255,176,46,.55); color: #ffd690; white-space: nowrap;
+  box-shadow: 0 10px 24px rgba(0,0,0,.5); font-size: calc(13px * var(--m, 1)); }
+.mapping #banner { display: flex; }
+#banner .btn { height: 28px; border-color: rgba(255,176,46,.4); color: #ffd690; }
+#banner .btn.done { background: #ffb02e; color: #1a1406; border-color: #ffb02e; font-weight: 600; }
+
+/* hovering a control: what it does, and what MIDI works it */
+#tip { position: fixed; z-index: 40; pointer-events: none; max-width: 300px; padding: 7px 10px; border-radius: 7px; background: #0d0e10;
+  border: 1px solid #34363a; font-size: 12px; line-height: 1.4; color: #c8c6bf; box-shadow: 0 8px 18px rgba(0,0,0,.5); opacity: 0; transition: opacity .1s; }
+#tip.show { opacity: 1; transition-delay: .5s; }
+#tip .m { display: block; margin-top: 3px; color: var(--muted); }
+#tip .m b { color: #ffb02e; font-weight: 600; }
+.mapping #tip { display: none; }
 
 /* no image installed yet */
 #drop { display: none; position: absolute; inset: 0; border-radius: 10px; align-items: center; justify-content: center; text-align: center; }
@@ -206,34 +265,60 @@ body.preview #drop .close { display: block; }
 #legal .close { position: absolute; top: 8px; right: 10px; border: 0; background: none; color: var(--muted);
   font-size: 20px; line-height: 1; padding: 4px 6px; cursor: pointer; }
 #legal .close:hover { color: #fff; }
+/* asking before the stored presets go: a factory reset */
+#confirm { display: none; position: absolute; inset: 0; z-index: 7; align-items: center; justify-content: center; background: rgba(10,11,12,.62); border-radius: 10px; }
+#confirm.open { display: flex; }
+#confirm .box { max-width: 460px; padding: 24px 28px 20px; background: #1b1c1f; border: 1px solid #3a3c41; border-radius: 8px;
+  line-height: 1.5; font-size: calc(15px * var(--m, 1)); box-shadow: 0 18px 40px rgba(0,0,0,.5); }
+#confirm .box b { display: block; font-size: calc(18px * var(--m, 1)); margin-bottom: 8px; }
+#confirm .box p { margin: 0 0 6px; color: #cfcdc6; }
+#confirm .acts { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+#confirm .btn.pri { background: var(--ink); color: var(--bg); border-color: var(--ink); font-weight: 600; }
+#confirm .btn.pri:hover { background: #fff; }
 
-/* text centred on its capitals, whatever the font: in a box (the bar's buttons, the state pill, Choose files), and
-   beside one, so that it stays on the box's line. Each ends at the top of its capitals and at its baseline, and the
-   boxes' padding grows by what that takes off, so they keep their size. Otherwise the font's ascent and descent
-   place the capitals, and Nimbus Sans, which Linux gives for Helvetica, puts them high. The spans that elide then
-   clip sideways only, or they would cut off the descenders */
+/* text centred on its capitals, whatever the font: in a box (the bar's controls, the display, Choose files), and
+   beside one, so that it stays on the box's line. The boxes have a fixed height and centre their text, which sits in
+   a span (a block, as a flex item) that ends at the top of its capitals and at its baseline. Otherwise the font's
+   ascent and descent place the capitals, and Nimbus Sans, which Linux gives for Helvetica, puts them high. The text
+   that elides then clips sideways only, or it would cut off the descenders */
 @supports (text-box: trim-both cap alphabetic) {
-  #bar .name, #units button, #input > *, #names > *, #add, #about, #update button, #state > *, #hint > *, #note span, #drop .ways > * {
-    text-box: trim-both cap alphabetic; }
-  #units button, #input, #names, #add, #about, #update button { padding-block: calc(6px + (1lh - 1cap) / 2); }
-  #state { padding-block: calc(5px + (1lh - 1cap) / 2); }
-  #pick { padding-block: calc(8px + (1lh - 1cap) / 2); }
-  .txt, #note span { overflow: clip visible; }
+  #bar .name, .t, #state > *, #hint, #drop .ways > *, #exp .plug > span, #exp .hd { text-box: trim-both cap alphabetic; }
+  #pick { text-box: trim-both cap alphabetic; padding-block: calc(8px + (1lh - 1cap) / 2); }
+  #hint, .t { overflow: clip visible; }
 }
+.t { min-width: 0; text-overflow: ellipsis; }
 </style>
 </head>
 <body>
 <div id="stage">
   <div id="bar">
     <span class="name">BOX4</span>
-    <div id="units"></div>
-    <span class="gap"></span>
-    <button id="input" title="Click to change. Auto: a signal on one input side only, like a guitar on one channel, plays on both sides, as with one cable in the pedal's Left/Mono input. Stereo: left and right stay apart."><span class="sz">Input: Stereo</span><span class="txt">Input: <span class="v">Auto</span></span></button>
-    <button id="names" title="Click to change. Model: each knob is named for what it does in the selected model. Panel: the names printed on the pedal. Either way, hovering a knob tells what it does."><span class="sz">Names: Model</span><span class="sz">Names: Panel</span><span class="txt">Names: <span class="v">Model</span></span></button>
-    <button id="add">Add ROMs&hellip;</button>
-    <button id="about">About</button>
+    <div class="units" id="units"></div>
+    <div id="display"><span class="dot"></span><span id="state"></span><span id="hint"></span><span id="note"></span></div>
+    <span id="update" hidden><button id="updateOpen" title="A newer Box4 is out. Opens its release page in your browser, to download it"><span class="t"></span></button><button id="updateSkip" title="Skip this version: no reminder until the next one">&times;</button></span>
+    <button class="btn" id="midiBtn" title="MIDI map: which MIDI control works each switch, knob and the expression pedal. Click a control there to learn a new one"><span class="ic"></span><span class="t">MIDI</span><span class="dot" title="Blinks when MIDI comes in"></span></button>
+    <button class="btn icon" id="setBtn" title="Settings"></button>
+    <div id="settings" hidden>
+      <div class="row"><div class="l"><b>Input</b><span>Auto: a signal on one side only, like a guitar on the left, plays on both. Stereo: left and right stay apart</span></div>
+        <div class="seg" id="inputSeg"><button><span class="t">Auto</span></button><button><span class="t">Stereo</span></button></div></div>
+      <div class="row"><div class="l"><b>Knob names</b><span>What each knob does in the selected model, or as printed on the pedal</span></div>
+        <div class="seg" id="namesSeg"><button><span class="t">Model</span></button><button><span class="t">Panel</span></button></div></div>
+      <div class="sep"></div>
+      <div class="mi" id="mapItem"><span class="ic"></span><span class="t">MIDI map</span><span class="k">switches, knobs, pedal</span></div>
+      <div class="mi" id="add"><span class="ic"></span><span class="t">Add firmware&hellip;</span><span class="k">.bin, .zip or a folder</span></div>
+      <div class="mi" id="factory"><span class="ic"></span><span class="t">Restore factory presets&hellip;</span><span class="k" id="factoryWhich"></span></div>
+      <div class="mi" id="about"><span class="ic"></span><span class="t">About Box4</span></div>
+      <div class="ver" id="ver"></div>
+    </div>
+    <div id="coach" hidden>
+      <b>Box4 takes MIDI</b>
+      A foot controller works out of the box: the switches on CC 80&ndash;83, the expression pedal on CC 11. The MIDI map shows them all, and learns knobs too.
+      <div class="acts"><button class="btn" id="coachNo"><span class="t">Got it</span></button><button class="btn pri" id="coachGo"><span class="t">Show MIDI map</span></button></div>
+    </div>
   </div>
   <div id="main">
+  <div id="banner"><span>Click a switch, knob or the treadle, then press or move the control on your MIDI device. Right-click for more</span>
+    <button class="btn" id="mapReset"><span class="t">Reset to defaults</span></button><button class="btn done" id="mapDone"><span class="t">Done</span></button></div>
   <div id="pedal" class="empty">
     <div id="top">
       <div id="sel"><div id="selknob" class="knob"><div class="ptr"></div></div></div>
@@ -252,18 +337,20 @@ body.preview #drop .close { display: block; }
     </div></div>
   </div>
   <div id="exp" class="out">
-    <button id="plug" title="Plug an expression pedal in, or pull it out. With no pedal a knob sets heel and toe alike, as on the pedal with its jack empty"><span class="sz">Pedal: Out</span><span class="txt">Pedal: <span class="v">Out</span></span></button>
-    <div class="end">TOE</div>
-    <div id="tread"><div class="fill"></div><div class="pos"></div></div>
-    <div class="end">HEEL</div>
+    <div class="hd">EXPRESSION</div>
+    <div class="plug" id="plugRow" title="Plug an expression pedal in, or pull it out. With no pedal a knob sets heel and toe alike, as on the pedal with its jack empty"><span>Plugged in</span><button class="tog" id="plug"></button></div>
+    <div id="tread"><div class="fill"></div><div class="pos"></div><div class="end toe">TOE</div><div class="end heel">HEEL</div></div>
     <div class="val"></div>
     <div class="sets"></div>
+    <div class="seg" id="ends"><button title="Rock the pedal to heel down: the knobs then set the heel-down settings"><span class="t">HEEL</span></button><button title="Rock the pedal to toe down: the knobs then set the toe-down settings"><span class="t">TOE</span></button></div>
   </div>
   </div>
-  <div id="foot">
-    <span id="status"><span id="state"><span class="txt"></span></span><span id="hint"><span class="txt"></span></span><span id="note"><span></span></span></span>
-    <span id="update" hidden><button id="updateOpen" title="A newer Box4 is out. Opens its release page in your browser, to download it"></button><button id="updateSkip" title="Skip this version: no reminder until the next one">&times;</button></span>
-  </div>
+  <div id="confirm"><div class="box">
+    <b id="confirmTitle"></b>
+    <p id="confirmText"></p>
+    <p>The panel stays as it is, and the other pedals keep their presets.</p>
+    <div class="acts"><button class="btn" id="confirmNo"><span class="t">Cancel</span></button><button class="btn pri" id="confirmGo"><span class="t">Restore</span></button></div>
+  </div></div>
   <div id="legal"><div class="box">
     <button class="close" id="legalclose" title="Close">&times;</button>
     <b>BOX4</b>
@@ -278,6 +365,7 @@ body.preview #drop .close { display: block; }
   </div></div>
 </div>
 <div id="menu" hidden></div>
+<div id="tip"></div>
 
 <script>
 "use strict";
@@ -441,13 +529,22 @@ const S = { unit: "dl4", installed: {}, versions: {}, model: 7, k: [0.5, 0.5, 0.
   learning: -1 };
 const T_EXPR = 4, T_KNOB = 5;	// MIDI targets: 0-3 the switches
 const $ = (q) => document.querySelector(q);
+const ICON = {
+  midi: `<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="6.8" cy="12.5" r="1.5"/><circle cx="17.2" cy="12.5" r="1.5"/><circle cx="8.3" cy="8.2" r="1.5"/><circle cx="15.7" cy="8.2" r="1.5"/><circle cx="12" cy="6.6" r="1.5"/><rect x="10.5" y="17" width="3" height="2.2" rx=".5"/></svg>`,
+  sliders: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h9M19 6h1M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="16" cy="6" r="2.4"/><circle cx="9" cy="12" r="2.4"/><circle cx="17" cy="18" r="2.4"/></svg>`,
+  plus: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>`,
+  reset: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12a8 8 0 1 0 2.4-5.7"/><path d="M4 4v5h5"/></svg>`,
+  info: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9.5"/><path d="M12 11v6M12 7.5v.01"/></svg>`,
+};
+for (const [sel, icon] of [["#midiBtn .ic", "midi"], ["#mapItem .ic", "midi"], ["#add .ic", "plus"], ["#factory .ic", "reset"], ["#about .ic", "info"]]) $(sel).outerHTML = ICON[icon];
+$("#setBtn").innerHTML = ICON.sliders;
 
 // ---------------------------------------------------------------- host bridge
 // UI -> host: event "box4" {type: param {id, value}, gesture {id, begin}, model {value}, switch {index, down},
 //   input {value: 0 Auto, 1 Stereo}, names {value: true for the model's knob names, false for the panel's}, unit {id}, addRoms {}, romData {name, data (base64)} for every file of a drop, then romDone {},
 //   pedal {value: plugged in}, expression {value 0 heel .. 1 toe; plugs the pedal in}, exprGesture {begin},
 //   learn {target, -1 to stop}, learnDone {} (the pedal's range is learned), forget {target}, latching {target, value},
-//   invert {target, value}, fullRange {target}, midiDefaults {},
+//   invert {target, value}, fullRange {target}, midiDefaults {}, factoryPresets {} (the selected pedal's), midiTipDone {} (the MIDI tip need not show again),
 //   openUpdate {}, skipUpdate {}}
 // Host -> UI: event "box4" {fn, args} -> window.box4[fn](...args)
 const bridge = (() => {
@@ -510,7 +607,8 @@ function buildKnobs() {
     k.addEventListener("pointerenter", () => c.classList.add("show"));
     k.addEventListener("pointerleave", () => { if (!c.classList.contains("drag")) c.classList.remove("show"); });
     k.addEventListener("pointerdown", (e) => {
-      if (e.button !== 0) return;
+      if (e.button !== 0 || mapClick(T_KNOB + i, e)) return;
+      hideTip();
       k.setPointerCapture(e.pointerId); y0 = e.clientY; v0 = S.k[i];
       const st = knobSteps(i);
       if (st) v0 = stepOf(st, v0);
@@ -531,7 +629,7 @@ function buildKnobs() {
     };
     k.addEventListener("pointerup", end);
     k.addEventListener("pointercancel", end);
-    k.addEventListener("dblclick", () => { const st = knobSteps(i); if (st) setStep(i, st, stepOf(st, 0.5)); else setKnob(i, 0.5, true); });
+    k.addEventListener("dblclick", () => { if (mapping) return; const st = knobSteps(i); if (st) setStep(i, st, stepOf(st, 0.5)); else setKnob(i, 0.5, true); });
     k.addEventListener("contextmenu", (e) => openMenu(T_KNOB + i, e));
     k.addEventListener("wheel", (e) => {
       e.preventDefault();
@@ -550,7 +648,7 @@ function renderKnobTitles() {
   document.querySelectorAll("#knobs .cell").forEach((c, i) => {
     const [name, tip] = per[i] || [u.knobs[i], (u.tips && u.tips[i]) || ""];
     c.querySelector(".title").textContent = S.names ? name : u.knobs[i];
-    c.title = tip + midiTip(T_KNOB + i);
+    c.dataset.tip = tip;
     // a stepped knob: one mark round it per setting, at the angle the pointer takes there
     const k = c.querySelector(".knob"), st = knobSteps(i);
     k.querySelectorAll(".tick").forEach((t) => t.remove());
@@ -597,10 +695,10 @@ function buildFeet() {
     f.innerHTML = `<div class="led"></div><div class="sw"></div><div class="title">${title}</div><div class="sub">${sub}</div>`;
     box.appendChild(f);
     const sw = f.querySelector(".sw");
-    sw.title = `Switch ${title}` + midiTip(i);
+    sw.dataset.tip = `Switch ${title}` + (sub ? `: ${sub.toLowerCase()}` : "");
     sw.addEventListener("contextmenu", (e) => openMenu(i, e));
     const down = (e) => {
-      if (e.button !== 0) return; sw.setPointerCapture(e.pointerId); sw.classList.add("down"); bridge.send("switch", { index: i, down: true }); };
+      if (e.button !== 0 || mapClick(i, e)) return; hideTip(); sw.setPointerCapture(e.pointerId); sw.classList.add("down"); bridge.send("switch", { index: i, down: true }); };
     const up = () => { if (!sw.classList.contains("down")) return; sw.classList.remove("down"); bridge.send("switch", { index: i, down: false }); };
     sw.addEventListener("pointerdown", down);
     sw.addEventListener("pointerup", up);
@@ -614,11 +712,19 @@ function buildUnits() {
   box.innerHTML = "";
   Object.entries(UNITS).forEach(([id, u]) => {
     const b = document.createElement("button");
-    b.textContent = u.label;
-    b.disabled = !S.installed[id];
-    // the firmware version, once the plugin has loaded that unit's image
-    b.title = !S.installed[id] ? `No ${u.label} image installed yet` : S.versions[id] ? `Firmware v${S.versions[id]}` : "";
-    b.classList.toggle("on", id === S.unit && !!S.installed[id]);
+    // a unit with no image yet: a button to add it. Otherwise its colour, and the firmware version once the plugin has
+    // loaded that unit's image
+    if (!S.installed[id]) {
+      b.className = "add";
+      b.innerHTML = `${ICON.plus}<span class="t">${u.label}</span>`;
+      b.title = `No ${u.label} image installed yet: click to add one`;
+      b.addEventListener("click", () => bridge.send("addRoms"));
+      box.appendChild(b);
+      return;
+    }
+    b.innerHTML = `<span class="c" style="background:${u.enc[0]}"></span><span class="t">${u.label}</span>`;
+    b.title = S.versions[id] ? `${u.name[0] + u.name.slice(1).toLowerCase()} \u00b7 firmware ${S.versions[id]}` : "";
+    b.classList.toggle("on", id === S.unit && !$("#pedal").classList.contains("empty"));
     b.addEventListener("click", () => {
       if (id === S.unit) return;
       if (bridge.live) bridge.send("unit", { id });
@@ -626,6 +732,9 @@ function buildUnits() {
     });
     box.appendChild(b);
   });
+  $("#factoryWhich").textContent = `${UNITS[S.unit].label} ${presetNames()}`;
+  $("#factory").classList.toggle("off", $("#pedal").classList.contains("empty"));
+  $("#ver").textContent = S.versions[S.unit] ? `${UNITS[S.unit].label} firmware ${S.versions[S.unit]}` : "";
 }
 
 // ---------------------------------------------------------------- state -> view
@@ -687,40 +796,43 @@ function setUnit(id) {
 })();
 
 // ---------------------------------------------------------------- Input: Auto / Stereo
-const INPUT = ["Auto", "Stereo"];
 function renderInput() {
-  $("#input .v").textContent = INPUT[S.input] || INPUT[0];
+  document.querySelectorAll("#inputSeg button").forEach((b, n) => b.classList.toggle("on", n === (S.input === 1 ? 1 : 0)));
 }
-$("#input").addEventListener("click", () => {
-  S.input = (S.input + 1) % INPUT.length;
+document.querySelectorAll("#inputSeg button").forEach((b, n) => b.addEventListener("click", () => {
+  if (S.input === n) return;
+  S.input = n;
   renderInput();
   bridge.send("input", { value: S.input });
-});
+}));
 renderInput();
 
 // ---------------------------------------------------------------- Names: Model / Panel
 function renderNames() {
-  $("#names .v").textContent = S.names ? "Model" : "Panel";
+  document.querySelectorAll("#namesSeg button").forEach((b, n) => b.classList.toggle("on", n === (S.names ? 0 : 1)));
   renderKnobTitles();
+  renderMap();
 }
-$("#names").addEventListener("click", () => {
-  S.names = !S.names;
+document.querySelectorAll("#namesSeg button").forEach((b, n) => b.addEventListener("click", () => {
+  if (S.names === (n === 0)) return;
+  S.names = n === 0;
   renderNames();
   bridge.send("names", { value: S.names });
-});
+}));
 
 // ---------------------------------------------------------------- expression pedal
 // Dragging the treadle plugs the pedal in, as the plugin does for a pedal that sends MIDI. Which setting the knobs
 // change follows the firmware: heel in the lower half, toe in the upper half, both with no pedal
 function renderExp() {
   $("#exp").classList.toggle("out", !S.pedal);
-  $("#plug .v").textContent = S.pedal ? "In" : "Out";
+  $("#plug").classList.toggle("on", S.pedal);
   $("#tread").style.setProperty("--v", S.expr);
   $("#exp .val").textContent = S.pedal ? Math.round(S.expr * 100) : "";
   const toe = (Math.round(S.expr * 251) >> 2) >= 32;
-  $("#exp .sets").textContent = !S.pedal ? "Knobs set heel and toe" : toe ? "Knobs set the toe" : "Knobs set the heel";
-  $("#exp").title = "Expression pedal: it moves the knobs between their heel and toe settings. Drag the treadle to rock it; that plugs it in. " +
-    "Set the knobs for heel down, then rock to toe and set them for toe down; hold a preset switch to store both." + midiTip(T_EXPR);
+  $("#exp .sets").textContent = S.pedal ? "Knobs set the" : "Knobs set both";
+  document.querySelectorAll("#ends button").forEach((b, n) => b.classList.toggle("on", S.pedal && n === (toe ? 1 : 0)));
+  $("#tread").dataset.tip = "Expression pedal: it moves the knobs between their heel and toe settings. Drag the treadle to rock it; that plugs it in. " +
+    "Set the knobs for heel down, then rock to toe (or click HEEL and TOE) and set them for toe down; hold a preset switch to store both.";
 }
 function setExpr(v, fromUi) {
   S.expr = Math.min(1, Math.max(0, v));
@@ -732,7 +844,8 @@ function setExpr(v, fromUi) {
   const t = $("#tread");
   let y0 = 0, v0 = 0;
   t.addEventListener("pointerdown", (e) => {
-    if (e.button !== 0) return;
+    if (e.button !== 0 || mapClick(T_EXPR, e)) return;
+    hideTip();
     t.setPointerCapture(e.pointerId); y0 = e.clientY; v0 = S.expr;
     bridge.send("exprGesture", { begin: true });
     if (!S.pedal) setExpr(S.expr, true);
@@ -747,12 +860,16 @@ function setExpr(v, fromUi) {
   t.addEventListener("pointercancel", end);
   t.addEventListener("wheel", (e) => { e.preventDefault(); setExpr(S.expr - Math.sign(e.deltaY) * 0.02, true); }, { passive: false });
   t.addEventListener("contextmenu", (e) => openMenu(T_EXPR, e));
-  $("#plug").addEventListener("click", () => { S.pedal = !S.pedal; renderExp(); bridge.send("pedal", { value: S.pedal }); });
-  $("#plug").addEventListener("contextmenu", (e) => openMenu(T_EXPR, e));
+  $("#plugRow").addEventListener("click", () => { S.pedal = !S.pedal; renderExp(); bridge.send("pedal", { value: S.pedal }); });
+  $("#plugRow").addEventListener("contextmenu", (e) => openMenu(T_EXPR, e));
+  // to the end the knobs should set; that plugs the pedal in
+  document.querySelectorAll("#ends button").forEach((b, n) => b.addEventListener("click", () => setExpr(n, true)));
 })();
 
 // ---------------------------------------------------------------- MIDI: right-click menu and learn
-const midiTip = (t) => { const m = S.midi[t]; return `\nMIDI: ${m && m.text ? m.text + (m.latching ? ", latching" : "") : "none"} (right-click to change)`; };
+const midiText = (t) => { const m = S.midi[t]; return m && m.text ? m.text + (m.latching ? ", latching" : "") : ""; };
+// as short as a chip can take: "CC 80 or PC 0" is "CC 80 · PC 0"; the range and the rest are in the tip and the menu
+const midiShort = (t) => (S.midi[t]?.text || "").replace(/ or /g, " \u00b7 ").replace(/ on channel (\d+)/, " ch $1").replace(/,.*$/, "");
 function targetName(t) {
   if (t < T_EXPR) return `Switch ${UNITS[S.unit].feet[t][0]}`;
   if (t === T_EXPR) return "Expression pedal";
@@ -767,11 +884,50 @@ function targetEl(t) {
 function renderLearning() {
   document.querySelectorAll(".learning").forEach((e) => e.classList.remove("learning"));
   if (S.learning >= 0) targetEl(S.learning)?.classList.add("learning");
+  renderMap();
 }
+
+// ---------------------------------------------------------------- MIDI map
+// A mode of the page only: each switch, knob and the treadle carries a chip with what works it, and a click on one
+// learns it in place of what it does otherwise. Esc or Done ends it
+let mapping = false;
+function setMapping(on) {
+  mapping = on;
+  if (!on && S.learning >= 0) cancelLearn();
+  document.body.classList.toggle("mapping", on);
+  $("#midiBtn").classList.toggle("on", on);
+  $("#display").classList.toggle("mapping", on);
+  if (on) hideCoach();
+  renderMap();
+}
+// in map mode a click learns: true when it took the click
+function mapClick(t, e) {
+  if (!mapping || e.button !== 0) return false;
+  e.preventDefault();
+  if (S.learning === t) cancelLearn(); else learn(t);
+  return true;
+}
+function renderMap() {
+  const main = $("#main");
+  main.querySelectorAll(".chip").forEach((c) => c.remove());
+  if (!mapping) return;
+  const mr = main.getBoundingClientRect(), s = mr.width / main.offsetWidth;
+  for (let t = 0; t < T_KNOB + 5; t++) {
+    const el = targetEl(t);
+    if (!el) continue;
+    const c = document.createElement("div"), m = midiShort(t);
+    c.className = "chip" + (m || S.learning === t ? "" : " none");
+    c.textContent = S.learning === t ? "Waiting for MIDI\u2026" : m || "+ Learn";
+    main.appendChild(c);
+    // over the knobs; between a switch and its LED; inside the treadle, under TOE
+    const r = el.getBoundingClientRect(), x = (r.left + r.width / 2 - mr.left) / s, top = (r.top - mr.top) / s;
+    c.style.left = Math.max(0, x - c.offsetWidth / 2) + "px";
+    c.style.top = (t >= T_KNOB ? top - 36 : t < T_EXPR ? top - 30 : top + 26) + "px";
+  }
+}
+addEventListener("resize", () => requestAnimationFrame(renderMap));
 function renderMidi() {
-  document.querySelectorAll(".sw").forEach((sw, i) => { sw.title = `Switch ${UNITS[S.unit].feet[i][0]}` + midiTip(i); });
-  renderKnobTitles();
-  renderExp();
+  renderMap();
 }
 function learn(t) {
   S.learning = t;
@@ -781,8 +937,8 @@ function learn(t) {
   const what = t < T_EXPR ? "press the switch on your MIDI pedal, and let go. Esc cancels"
     : t === T_EXPR ? "rock your MIDI pedal from heel to toe and back, then hold it still. Enter ends, Esc cancels"
     : "move the control on your MIDI device. Esc cancels";
-  showNote(bridge.live ? `Learning ${targetName(t)}: ${what}` : "preview: the plugin learns MIDI here", bridge.live ? 0 : 3000);
-  if (!bridge.live) { S.learning = -1; renderLearning(); }
+  showNote(bridge.live ? `Learning ${targetName(t)}: ${what}` : "Preview: the plugin learns MIDI here", bridge.live ? 0 : 3000);
+  if (!bridge.live) setTimeout(() => { if (S.learning === t) { S.learning = -1; renderLearning(); } }, 1500);
 }
 function cancelLearn() {
   if (S.learning < 0) return;
@@ -825,13 +981,85 @@ function openMenu(t, e) {
 addEventListener("pointerdown", (e) => { if (!$("#menu").contains(e.target)) closeMenu(); }, true);
 addEventListener("contextmenu", (e) => e.preventDefault());	// no browser menu anywhere else
 addEventListener("keydown", (e) => {
-  if (e.key === "Escape") { closeMenu(); cancelLearn(); }
+  if (e.key === "Escape") {
+    closeMenu();
+    if ($("#confirm").classList.contains("open")) showConfirm(false);
+    else if (!$("#settings").hidden) showSettings(false);
+    else if (S.learning >= 0) cancelLearn();
+    else if (mapping) setMapping(false);
+  }
   if (e.key === "Enter" && S.learning === T_EXPR) bridge.send("learnDone");
 });
 renderExp();
 
+// ---------------------------------------------------------------- factory presets
+// The selected pedal's presets as they came from the factory, as the pedal's own reset at power-up does; asked first,
+// as the stored ones are gone after it (a saved project still has them)
+const presetNames = () => S.unit === "dl4" ? "A\u2013C" : "A\u2013D";
+function showConfirm(on) {
+  $("#confirm").classList.toggle("open", on);
+  if (!on) return;
+  const u = UNITS[S.unit], list = u.feet.filter((f) => f[0] !== "TAP").map((f) => f[0]);
+  $("#confirmTitle").textContent = `Restore the ${u.label}'s factory presets?`;
+  $("#confirmText").textContent = `The sounds stored in ${list.slice(0, -1).join(", ")} and ${list.at(-1)} on the ${u.label} are replaced by the ` +
+    `factory ones, and the pedal starts again with the effect off. This cannot be undone, but a project saved before keeps the presets it had.`;
+}
+$("#factory").addEventListener("click", () => { showSettings(false); showConfirm(true); });
+$("#confirmNo").addEventListener("click", () => showConfirm(false));
+$("#confirmGo").addEventListener("click", () => {
+  showConfirm(false);
+  if (bridge.live) bridge.send("factoryPresets"); else showNote("Preview: the plugin restores the factory presets here", 3000);
+});
+$("#confirm").addEventListener("pointerdown", (e) => { if (e.target === $("#confirm")) showConfirm(false); });
+
+// ---------------------------------------------------------------- the bar: MIDI, settings, the pointer to MIDI
+$("#midiBtn").addEventListener("click", () => setMapping(!mapping));
+$("#midiBtn").addEventListener("contextmenu", (e) => e.preventDefault());
+$("#mapItem").addEventListener("click", () => { showSettings(false); setMapping(true); });
+$("#mapDone").addEventListener("click", () => setMapping(false));
+$("#mapReset").addEventListener("click", () => bridge.send("midiDefaults"));
+function showSettings(on) {
+  $("#settings").hidden = !on;
+  $("#setBtn").classList.toggle("on", on);
+  if (on) hideCoach();
+}
+$("#setBtn").addEventListener("click", () => showSettings($("#settings").hidden));
+addEventListener("pointerdown", (e) => { if (!e.target.closest("#settings, #setBtn")) showSettings(false); }, true);
+// The pointer to MIDI: the plugin says whether it is still to be shown; it is not over an empty pedal, and once
+// answered (either button, or opening the map or the settings) it is gone for good
+let coachWanted = false;
+function renderCoach() { $("#coach").hidden = !coachWanted || $("#pedal").classList.contains("empty"); }
+function hideCoach() {
+  if (!coachWanted) return;
+  coachWanted = false;
+  renderCoach();
+  bridge.send("midiTipDone");
+}
+$("#coachNo").addEventListener("click", hideCoach);
+$("#coachGo").addEventListener("click", () => setMapping(true));
+
+// hovering a switch, a knob (or its name) or the treadle: what it does, and what MIDI works it
+function hideTip() { $("#tip").classList.remove("show"); }
+document.addEventListener("pointerover", (e) => {
+  const el = e.target.closest(".cell, .sw, #tread"), tip = $("#tip");
+  if (!el || mapping) { hideTip(); return; }
+  const t = el.classList.contains("cell") ? T_KNOB + [...document.querySelectorAll("#knobs .cell")].indexOf(el) : el.id === "tread" ? T_EXPR : [...document.querySelectorAll(".sw")].indexOf(el);
+  const m = midiText(t);
+  tip.innerHTML = `<span class="d"></span><span class="m">MIDI: <b></b> \u00b7 right-click to change</span>`;
+  tip.querySelector(".d").textContent = el.dataset.tip || "";
+  tip.querySelector(".m b").textContent = m || "none";
+  if (!el.dataset.tip) tip.querySelector(".m").style.marginTop = "0";
+  // under the control and its name, or over it where there is no room under it
+  const r = el.getBoundingClientRect(), under = (el.classList.contains("sw") ? el.parentNode : el).getBoundingClientRect();
+  const x = Math.max(6, Math.min(innerWidth - tip.offsetWidth - 6, r.left + r.width / 2 - tip.offsetWidth / 2));
+  const below = el.id === "tread" ? r.top + r.height / 2 : under.bottom + 6;
+  tip.style.left = x + "px";
+  tip.style.top = (below + tip.offsetHeight > innerHeight - 6 ? r.top - tip.offsetHeight - 10 : below) + "px";
+  tip.classList.add("show");
+});
+
 // ---------------------------------------------------------------- ROMs: button and drag & drop
-for (const b of ["#add", "#pick"]) $(b).addEventListener("click", () => bridge.send("addRoms"));
+for (const b of ["#add", "#pick"]) $(b).addEventListener("click", () => { showSettings(false); bridge.send("addRoms"); });
 
 function toBase64(buf) {
   const b = new Uint8Array(buf);
@@ -879,7 +1107,7 @@ addEventListener("drop", (e) => {
 (() => {
   const box = $("#legal");
   const show = (on) => box.classList.toggle("open", on);
-  $("#about").addEventListener("click", () => show(true));
+  $("#about").addEventListener("click", () => { showSettings(false); show(true); });
   $("#legalclose").addEventListener("click", () => show(false));
   box.addEventListener("pointerdown", (e) => { if (e.target === box) show(false); });
   addEventListener("keydown", (e) => { if (e.key === "Escape") show(false); });
@@ -890,28 +1118,21 @@ let noteTimer = 0;
 let ledTimers = [];		// LED changes still to come: [timer, time due]
 // every text the plugin shows there (WebEditor.cpp), to size the pill and the hint by the longest
 const STATES = ["Starting", "Loop Sampler", "Off", "On", ..."ABCD"].map((x) => x.length > 1 ? x : [`Preset ${x}`, `Preset ${x} edited`]).flat();
-const HINTS = ["A, B or C loads a preset", "A, B, C or D loads a preset",
-  ..."ABCD".split("").map((x) => [`hold ${x} for 3 s to store it`, `press ${x} again to turn off`]).flat()];
-for (const [id, list] of [["#state", STATES], ["#hint", HINTS]])
-  for (const t of list) { const e = document.createElement("span"); e.className = "sz"; e.textContent = t; $(id).appendChild(e); }
+for (const t of STATES) { const e = document.createElement("span"); e.className = "sz"; e.textContent = t; $("#state").appendChild(e); }
+$("#state").insertAdjacentHTML("beforeend", `<span class="txt"></span>`);
 function showHint(text) {
   const h = $("#hint");
-  h.querySelector(".txt").textContent = text;
+  h.textContent = text;
   h.title = text;		// the whole text when it is cut short
 }
-// a note in place of the hint, for ms milliseconds (0: until the next one)
+// a note in the display, in place of the state and the hint, for ms milliseconds (0: until the next one)
 function showNote(text, ms) {
-  const st = $("#status"), n = $("#note"), at = $("#state").classList.contains("show") ? $("#hint").offsetLeft : 0;
-  n.firstChild.textContent = text;
+  const d = $("#display"), n = $("#note");
+  n.textContent = text;
   n.title = text;
-  st.classList.add("noting");
-  // in the hint's place, or from the start of the line, over the pill, when it needs more room than that
-  n.style.left = "0";
-  const wide = n.offsetWidth > st.clientWidth - at;
-  st.classList.toggle("wide", wide);
-  n.style.left = wide ? "0" : at + "px";
+  d.classList.add("noting");
   clearTimeout(noteTimer);
-  noteTimer = ms ? setTimeout(() => st.classList.remove("noting", "wide"), ms) : 0;
+  noteTimer = ms ? setTimeout(() => d.classList.remove("noting"), ms) : 0;
 }
 window.box4 = {
   // {installed: {dl4: bool, mm4: bool, fm4: bool}, unit: "dl4" | "" }
@@ -920,6 +1141,9 @@ window.box4 = {
     const any = !!info.unit;
     $("#pedal").classList.toggle("empty", !any);
     if (any && info.unit !== S.unit) setUnit(info.unit); else buildUnits();
+    if (!any && mapping) setMapping(false);
+    $("#midiBtn").disabled = !any;
+    renderCoach();
   },
   setParam: (i, v) => setKnob(i, v, false),
   // Input: 0 Auto, 1 Stereo
@@ -943,9 +1167,9 @@ window.box4 = {
   },
   // state ("Preset A"), hint (what the switches do), kind ("on" | "off" | "edit" | "busy"), firmware version ("1.03")
   setStatus: (state, hint, kind, version) => {
-    const st = $("#state");
-    st.querySelector(".txt").textContent = state || "";
-    st.className = (state ? "show " : "") + (kind || "on");
+    $("#state .txt").textContent = state || "";
+    $("#display").classList.toggle("show", !!state);
+    $("#display .dot").className = "dot " + (kind || "on");
     if (version && S.versions[S.unit] !== version) { S.versions[S.unit] = version; buildUnits(); }
     showHint(hint || "");
   },
@@ -965,7 +1189,11 @@ window.box4 = {
     if (text) showNote(`${targetName(t)}: ${text}`, 4000);
   },
   // the version of a newer release, or "" for none
-  setUpdate: (version) => { $("#update").hidden = !version; $("#updateOpen").textContent = version ? `Update: ${version}` : ""; },
+  setUpdate: (version) => { $("#update").hidden = !version; $("#updateOpen .t").textContent = version ? `Update ${version}` : ""; },
+  // MIDI came in (any message, while the window is open)
+  midiActivity: () => { const d = $("#midiBtn .dot"); d.classList.add("flash"); clearTimeout(d.timer); d.timer = setTimeout(() => d.classList.remove("flash"), 120); },
+  // the pointer to MIDI, shown until it is answered once (kept by the plugin for every instance)
+  setMidiTip: (show) => { coachWanted = !!show; renderCoach(); },
 };
 $("#updateOpen").addEventListener("click", () => bridge.live ? bridge.send("openUpdate") : showNote("preview: the plugin opens the release page here", 3000));
 $("#updateSkip").addEventListener("click", () => { window.box4.setUpdate(""); bridge.send("skipUpdate"); });
@@ -974,29 +1202,36 @@ if (bridge.live && window.__JUCE__.backend.addEventListener)
 
 // ---------------------------------------------------------------- scaling and boot
 // the size each layout lays out at, with a margin round it (the plugin's window sizes are in WebEditor.cpp)
-const LAYOUTS = { wide: [1152, 670], narrow: [872, 820] };
+const LAYOUTS = { wide: [1152, 642], narrow: [872, 792] };
 function fit() {
   const scale = ([w, h]) => Math.min(innerWidth / w, innerHeight / h);
   const narrow = scale(LAYOUTS.narrow) > scale(LAYOUTS.wide);
   const s = scale(narrow ? LAYOUTS.narrow : LAYOUTS.wide);
   if (document.body.classList.contains("narrow") !== narrow) document.body.classList.toggle("narrow", narrow);
   $("#stage").style.transform = `translate(-50%, -50%) scale(${s})`;
+  requestAnimationFrame(renderMap);
   // the page scales as a whole; below ~85% the small text grows against it (up to 12%) so it stays readable
   document.documentElement.style.setProperty("--m", Math.min(1.12, Math.max(1, 0.85 / s)));
 }
 addEventListener("resize", fit);
 fit();
-const q = new URLSearchParams(location.search);		// for previewing in a browser: ?unit=mm4&demo (&about opens About, &update shows an update)
+renderNames();
+const q = new URLSearchParams(location.search);		// for previewing in a browser: ?unit=mm4&demo (&about opens About, &update shows an update, &map the MIDI map,
+// &settings the settings, &tip the pointer to MIDI)
 setUnit(UNITS[q.get("unit")] ? q.get("unit") : "dl4");
 if (!bridge.live) {
   S.installed = { dl4: true, mm4: true, fm4: true };
   if (q.has("demo")) { $("#pedal").classList.remove("empty"); S.leds = ["red", "off", "off", "green"]; renderLeds(); S.pedal = true; S.expr = 0.35; renderExp(); }
   buildUnits();
   if (q.has("demo")) window.box4.setStatus("Preset A", "press A again to turn off", "on", "1.03");	// ?demo is for screenshots
-  else showNote("preview: not running in the plugin", 0);
+  else showNote("Preview: not running in the plugin", 0);
+  if (q.has("tip")) window.box4.setMidiTip(true);
+  if (q.has("map")) setMapping(true);
+  if (q.has("settings")) showSettings(true);
   document.body.classList.add("preview");
   if (q.has("about")) $("#legal").classList.add("open");
   if (q.has("update")) window.box4.setUpdate("9.9.9");
+  if (!q.has("demo")) setInterval(() => window.box4.midiActivity(), 2600);	// MIDI light, as if a controller were sending
   $("#dropclose").addEventListener("click", () => $("#pedal").classList.remove("empty"));
 }
 </script>

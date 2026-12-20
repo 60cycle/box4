@@ -44,6 +44,10 @@ public:
 	// the panel's settings, then the audio thread crossfades to it. False when that unit's image is not installed.
 	// Every unit has a panel of its own: the controls move to where they stood when that unit last ran
 	bool selectUnit(dl4::Product _p) { return startUnit(_p, true); }
+	// the pedal that runs gets its factory presets back, as with the pedal's own factory reset: it starts again with
+	// a blank EEPROM, into which the firmware writes them, and with the effect off. The panel stays as it is, and the
+	// other pedals keep their presets. False with no pedal running
+	bool restoreFactoryPresets() { return hasRom() && startUnit(product(), true, true); }
 	// waits until the unit asked for last has started (an offline render does, before its first block)
 	bool waitForUnit(int _timeoutMs) const { return m_bootDone.wait(_timeoutMs); }
 	static uint32_t installedUnits();										// bit per dl4::Product
@@ -115,6 +119,9 @@ public:
 	// does. One setting for every instance, kept in the settings file
 	static bool modelKnobNames();
 	static void setModelKnobNames(bool _on);
+	// whether the editor's pointer to MIDI has been answered (it shows until then). Kept in the settings file
+	static bool midiTipSeen();
+	static void setMidiTipSeen();
 
 	// MIDI in (see MidiMap): one map for every instance, kept in the settings file. Message thread
 	static const MidiMap& midiMap();
@@ -126,6 +133,8 @@ public:
 	void setLearning(int _target) { m_learnTarget.store(_target); }
 	int learning() const { return m_learnTarget.load(); }
 	int takeMidiEvents(MidiEvent* _out, int _max);
+	// how many MIDI messages have come in, for the editor's MIDI light: it blinks when this changes
+	uint32_t midiCount() const { return m_midiCount.load(std::memory_order_relaxed); }
 
 	// tests: the file that keeps the units' memories from one run to the next, in place of the user's own. To be
 	// called before the first instance exists
@@ -198,7 +207,7 @@ private:
 		uint64_t exprSweepAt = 0;				// frame of its next step
 	};
 
-	bool startUnit(dl4::Product _p, bool _gesture);
+	bool startUnit(dl4::Product _p, bool _gesture, bool _factory = false);
 	void bootUnit(const dl4::Image& _image, const std::optional<Eeprom>& _eeprom, const std::optional<Toe>& _toe, int _preset, uint32_t _id);	// boot thread
 	void adoptUnit(Unit* _u);				// audio thread
 	void retireOldUnit();					// audio thread
@@ -309,6 +318,7 @@ private:
 	juce::String m_romStatus{"No ROM installed"};
 	// MIDI learn: the target (-1 none) and what came in meanwhile, written by the audio thread (a full ring drops the newest)
 	std::atomic<int> m_learnTarget{-1};
+	std::atomic<uint32_t> m_midiCount{0};
 	static constexpr int MidiRing = 64;
 	std::array<MidiEvent, MidiRing> m_midiRing{};
 	juce::AbstractFifo m_midiFifo{MidiRing};
