@@ -34,6 +34,7 @@ namespace dl4
 		std::vector<uint8_t> bytes;
 		uint32_t switchTable = 0;		// 16 x u16: rotary code → model
 		uint8_t liveSettings = 0;		// idata: model, then the five knobs (value >> 2) heel down: as the effect runs with no pedal
+		uint8_t toeSettings = 0;		// idata: the same, toe down
 		uint8_t effectOn = 0;			// idata: 1 while a preset has the effect on (DL4: the mode byte 0x85)
 	};
 
@@ -50,9 +51,15 @@ namespace dl4
 
 		// ADC values for the footswitch ladder (channel 6): state → a value inside its range
 		static constexpr uint8_t FootswitchReleased = 255;
-		// expression pedal input (channel 7): heel down, which is also what the firmware plays with no pedal
+		// Expression pedal input (channel 7). An empty jack reads 255 (the firmware takes value >> 2 = 63 for no pedal):
+		// the effect plays the heel-down settings, and a knob that moves sets heel and toe alike. Anything lower is a
+		// pedal, which the firmware scales by the lowest and highest readings seen since it was plugged in; pulling it
+		// out copies the heel-down settings onto the toe-down ones. With a pedal a knob sets the heel-down setting
+		// while the pedal is in its lower half, the toe-down one in its upper half (see dumps/NOTES.md)
 		static constexpr int ExpressionAdc = 7;
+		static constexpr uint8_t ExpressionNone = 255;
 		static constexpr uint8_t ExpressionHeel = 0;
+		static constexpr uint8_t ExpressionToe = 251;	// the highest reading that is still a pedal
 
 		explicit Machine(const Image& _image);
 		~Machine();
@@ -85,6 +92,7 @@ namespace dl4
 		// the settings the firmware runs with: what a preset loaded, or the panel once a control moved
 		struct Settings { int model; std::array<uint8_t, 5> knobs; };	// knobs 0..63 in panel order
 		Settings liveSettings() const;
+		Settings toeSettings() const;		// the toe-down settings, which a pedal blends the others into
 		// outputs of the addressable latch (LEDs, bypass switching), bit n = output n
 		uint32_t leds() const { return m_leds; }
 		// preset LEDs A/B/C are latch outputs 3/2/1, the tap LED (MM4, FM4: preset D) output 0. They can't tell whether the effect is on:
@@ -107,6 +115,7 @@ namespace dl4
 		void dspWordReceived(uint32_t _w);
 		void eepromBit(bool _di);
 		bool hreqHigh() const;
+		Settings settingsAt(uint8_t _a) const;
 
 		void syncMcu();
 		// the DSP waits for the next word of a command: the 8051 runs ahead of it until it has sent the word
