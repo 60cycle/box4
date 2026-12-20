@@ -14,6 +14,6 @@ sleep 1
 kill -0 "$server" 2>/dev/null || { echo "Cannot serve ui/ on port $port" >&2; exit 1; }
 
 for u in dl4 mm4 fm4; do
-  google-chrome --headless=new --hide-scrollbars --force-device-scale-factor=2 --window-size=1152,670 \
+  google-chrome --headless=new --hide-scrollbars --force-device-scale-factor=2 --window-size=1152,642 \
     --screenshot="$out/$u.png" "http://127.0.0.1:$port/index.html?demo&unit=$u"
 done

@@ -70,7 +70,9 @@ private:
 	int m_sentPedal = -1;
 	float m_sentExpression = -1.0f;
 	bool m_exprDragging = false;
-	juce::String m_sentMidi;				// the MIDI map as the page has it (JSON)
+	juce::String m_sentMidi;
+	uint32_t m_sentMidiCount = 0;				// MIDI messages seen so far: the page's light blinks for more
+	int m_sentMidiTip = -1;				// the MIDI map as the page has it (JSON)
 
 	// MIDI learn: the first message that came in, and when. A switch's controller is momentary when a value under 64
 	// follows it within a moment; one message alone is a latching switch (see pollLearn)

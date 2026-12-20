@@ -40,7 +40,7 @@ The pedal's face is drawn by the system's web view: WebView2 on Windows (part of
    ```
 
    For the Audio Unit and the app, the same with the path to `Box4.component` or `Box4.app`.
-2. **Add your firmware.** Open the plugin and drag the image onto it, or click **Add ROMs…**.
+2. **Add your firmware.** Open the plugin and drag the image onto it, or click **Choose files…**. Later, **Add firmware…** in the settings (the button at the top right) adds more.
    - A single `.bin`, a whole folder or a `.zip` all work; the plugin finds the images inside.
    - Each file is checked by SHA-256. Only these images are accepted:
 
@@ -54,15 +54,17 @@ The pedal's face is drawn by the system's web view: WebView2 on Windows (part of
      - Linux: `~/.config/Box4/roms`
      - Windows: `%APPDATA%\Box4\roms`
      - macOS: `~/Library/Box4/roms`
-3. **Pick the pedal** with the DL4 / MM4 / FM4 buttons at the top. Only installed images can be picked.
+3. **Pick the pedal** with the DL4 / MM4 / FM4 buttons at the top left. A pedal with no image yet shows **+**: click it to add one.
 4. **Play.** Everything works as on the pedal:
    - Turn the selector to choose a model.
    - Press **A**, **B** or **C** (MM4 and FM4: also **D**) to switch the effect on with that preset. The selector and knobs move to the preset's settings. Press the lit one again to switch the effect off (bypassed signal passes through).
    - Hold a preset switch for 3 seconds to store the sound you hear in that preset. Its LED flashes when it is stored.
+   - **Restore factory presets…** in the settings gives the selected pedal its factory presets back, as the pedal's own factory reset does: the presets you stored on it are replaced, the pedal starts again with the effect off, and the knobs stay where they are. The other pedals keep theirs. Box4 asks first; a project saved before still has the old presets.
+   - The display at the top says what the pedal is doing (*Preset A*, *Preset A edited*, *Off*) and what the switches do about it.
    - DL4: tap **TAP** for tempo. The MM4 and FM4 have no tap tempo: their fourth switch is preset **D**.
    - DL4 **Loop Sampler** (the last selector position): **A** records, and while the loop plays it overdubs. **B** plays and stops. **C** plays the loop once; while the loop plays, C stops it at the end of the pass. **TAP** switches half speed on and off. Two quick taps on **TAP** (within about 0.3 s) reverse the loop.
-   - Each knob: drag up and down, Shift for fine control, double-click for the middle position.
-   - **Input** (top bar; click to change). Stereo in, stereo out, as on the pedal.
+   - Each knob: drag up and down, Shift for fine control, double-click for the middle position. Its setting shows under its name; hover it to see what it does in the selected model.
+   - **Input**, in the settings (the button at the top right). Stereo in, stereo out, as on the pedal.
      - **Auto** (the default): a signal on one input side only, such as a guitar on the left channel, plays on both sides, as with one cable in the pedal's Left/Mono input. A side counts as empty when it stays below -80 dB for half a second; as soon as both sides play, they stay apart. Nothing is ever taken away from a stereo input.
      - **Stereo**: left and right always stay apart, as they come.
    - **Levels**: with the effect on, the DL4 and MM4 play the dry signal about 5 dB below the bypassed level, even with Mix fully down, as the real pedals do. Their firmware sets the dry level this way, and many owners mod their pedals to make it up. The FM4 plays the dry signal at full level. The DL4's Tube Echo, Tape Echo and Sweep Echo also compress loud signals, as their firmware models it. Line-level sources such as synths lose more on those three: turn them down going into Box4 and make up the level after it.
@@ -77,8 +79,8 @@ The plugin also remembers how you left the pedals when no project restores them:
 
 The pedals have an expression pedal input, and Box4 has a pedal for it beside the box: the **treadle** on the right.
 
-- **Pedal: Out** (the default) is an empty jack. Each knob then sets one setting, as on the pedal with nothing plugged in.
-- Drag the treadle to rock the pedal (Shift for fine control), or click **Pedal: In**. Plugged in, every knob has two settings, one for heel down and one for toe down, and the pedal blends between them. While the treadle is in its lower half the knobs set the heel-down settings, in its upper half the toe-down ones; the line under the treadle says which.
+- **Plugged in** off (the default) is an empty jack. Each knob then sets one setting, as on the pedal with nothing plugged in.
+- Drag the treadle to rock the pedal (Shift for fine control), or switch **Plugged in** on. Plugged in, every knob has two settings, one for heel down and one for toe down, and the pedal blends between them. While the treadle is in its lower half the knobs set the heel-down settings, in its upper half the toe-down ones; **HEEL** and **TOE** under the treadle say which, and a click on either takes the treadle to that end.
 - To set one up: treadle at heel, set the knobs; rock to toe, set them again. Hold a preset switch for 3 seconds to store both in that preset.
 - Pulling the pedal out makes the toe-down settings the same as the heel-down ones, as the pedal's firmware does.
 - The knobs show what plays: when the pedal moves, a knob whose heel and toe settings differ turns with it. Take hold of a knob while the treadle is between heel and toe, and the treadle goes to the end whose setting that knob sets (heel from its lower half, toe from its upper half), so that the knob shows what you hear as you turn it.
@@ -96,7 +98,8 @@ Out of the box, on any MIDI channel:
 | Expression pedal | CC 11; it plugs the pedal in when it moves |
 | Knobs | none |
 
-- **Right-click** a switch, a knob or the treadle to change this: **Learn MIDI…**, then press the switch or move the control on your MIDI device (Esc cancels). **Forget MIDI** takes it away; **All MIDI back to the defaults** restores the table above.
+- **MIDI** in the top bar shows the map: every switch, knob and the treadle shows what works it. Click one, then press the switch or move the control on your MIDI device (Esc cancels); **Done** or Esc ends the map. The light on the button blinks when MIDI comes in, so you can see that your controller reaches Box4.
+- **Right-click** a switch, a knob or the treadle for the rest: **Learn MIDI…**, then press the switch or move the control on your MIDI device (Esc cancels). **Forget MIDI** takes it away; **All MIDI back to the defaults** restores the table above.
 - **Expression pedal range:** not every MIDI pedal sends all of 0 to 127. Right-click the treadle, choose **Learn MIDI pedal and its range…**, then rock your pedal from heel to toe and back and hold it still; Box4 takes the controller it sends and the lowest and highest values as heel and toe (Enter ends it at once). **Invert** is for a pedal that sends its highest value at heel; **Full range** forgets a learned range. Knobs have **Invert** too.
 - A switch's CC is held down while the value is 64 or more and lets go below that, as your foot on the pedal's own switch, so holding it 3 seconds stores a preset. Some foot controllers send one message per press, or on and off on alternate presses: for those, tick **Latching switch** in the menu, and every message is one press. Learning a switch sets this for you: press and let go, and Box4 sees which kind it is.
 - The MIDI settings are the same for every instance and project, and are kept in `Box4.settings`.
@@ -113,7 +116,7 @@ If the plugin says *unknown image*, the read was probably bad (check the chip ty
 
 ## Updates
 
-Box4 tells you when a newer version is out: *Update: x.y.z* appears at the bottom right of the window, under the pedal. Click it to open the release page in your browser, and download and install it as the first time. Click × to skip that version; you hear about the next one. Nothing is downloaded or installed by itself.
+Box4 tells you when a newer version is out: *Update x.y.z* appears in the bar at the top, left of **MIDI**. Click it to open the release page in your browser, and download and install it as the first time. Click × to skip that version; you hear about the next one. Nothing is downloaded or installed by itself.
 
 To find out, Box4 asks GitHub for the latest release, at most once a day and only while its window is open. The request contains nothing but the installed version. What it found is kept in `update.json`, in the folder that holds `roms`. To turn the check off, put `"check": false` in that file, for example `{ "check": false }`. On Linux the check needs libcurl, which nearly every system has; without it there is no check.
 
@@ -122,7 +125,7 @@ To find out, Box4 asks GitHub for the latest release, at most once a day and onl
 - One instance takes about a tenth of one CPU core, because it runs two emulated processors in real time. Changing the model takes a few milliseconds more for a moment; at very small buffer sizes (64 samples) on a slow machine that can be heard as a click.
 - Latency is about half a millisecond (22 samples at 48 kHz), reported to the host.
 - The MM4 and FM4 model names follow the order printed on the pedals. Which sound sits at which position has not been compared with a real unit.
-- The power-up options of the pedals (alternate bypass with trails, restoring the factory presets) cannot be reached.
+- The pedals' alternate bypass with trails, a power-up option, cannot be reached. The other one, the factory reset, is **Restore factory presets…** in the settings.
 
 ## Building
 

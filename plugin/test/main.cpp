@@ -673,6 +673,19 @@ int main(int argc, char** argv)
 		const bool back = fq.playing()[0] == own;
 		std::printf("  %-52s %s\n", "selector back on the model it stood on", back ? "ok" : "FAIL");
 		fails += !back;
+
+		// the pedal's factory reset (on the FM4: the MM4 keeps its D for the memory tests below). It starts again with
+		// the effect off and the panel as it was, and D, where an edited sound was stored, has its factory sound again
+		if (unit == dl4::Product::FM4)
+		{
+			const auto kept = panel();
+			const bool started = fq.restoreFactoryPresets() && fq.waitForUnit(10000);
+			run(2.0);
+			const auto after = panel();
+			const bool off = !fq.engaged() && fq.presetOn() == 0;
+			v = hold(Fw4Processor::FsD, 0);
+			check("factory presets: off, panel kept, D as it came", started && off && after == kept && v == onD, v);
+		}
 		bad += fails;
 	}
 

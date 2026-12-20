@@ -12,7 +12,7 @@ namespace
 	// The page has two layouts, wide (selector and knobs side by side) and narrow (knobs under the selector), and
 	// takes the one that comes out larger in the window, scaled to fit: these are their sizes, margin included
 	// (LAYOUTS in ui/index.html). The window opens wide, at 80%, and may take any shape
-	constexpr int g_wideW = 1152, g_wideH = 670, g_narrowH = 820;
+	constexpr int g_wideW = 1152, g_wideH = 642, g_narrowH = 792;
 
 
 	std::vector<std::byte> pageBytes()
@@ -80,6 +80,7 @@ bool Fw4WebEditor::isSupported()
 Fw4WebEditor::Fw4WebEditor(Fw4Processor& _p) : AudioProcessorEditor(_p), m_proc(_p)
 {
 	m_sentKnobs.fill(-1.0f);
+	m_sentMidiCount = m_proc.midiCount();	// what came before the window opened does not blink
 	m_browser = std::make_unique<Browser>(options(*this), [this]
 	{
 		m_loaded = true;
@@ -265,6 +266,16 @@ void Fw4WebEditor::onUiEvent(const juce::var& _msg)
 	else if (type == "midiDefaults")
 	{
 		Fw4Processor::resetMidiMap();
+	}
+	else if (type == "factoryPresets")
+	{
+		if (m_proc.restoreFactoryPresets())
+			call("notify", {m_proc.romStatus().upToFirstOccurrenceOf(" ", false, false) + ": factory presets restored"});
+	}
+	else if (type == "midiTipDone")
+	{
+		Fw4Processor::setMidiTipSeen();
+		m_sentMidiTip = 0;
 	}
 	else if (type == "names")
 	{
@@ -503,6 +514,7 @@ void Fw4WebEditor::pushAll()
 	m_sentPedal = -1;
 	m_sentExpression = -1.0f;
 	m_sentMidi.clear();
+	m_sentMidiTip = -1;
 	m_sentKnobs.fill(-1.0f);
 	m_sentLeds = 0xffffffff;
 	m_ledsDueMs = 0.0;
@@ -630,6 +642,20 @@ void Fw4WebEditor::timerCallback()
 		call("setMidi", {juce::var(list)});
 	}
 	pollLearn();
+
+	// the MIDI light: MIDI came in since the last look
+	if (const auto n = m_proc.midiCount(); n != m_sentMidiCount)
+	{
+		m_sentMidiCount = n;
+		call("midiActivity", {});
+	}
+	// the pointer to MIDI, until it has been answered in any window. The Audio Unit takes no MIDI: none there
+	if (const int tip = !Fw4Processor::midiTipSeen() && m_proc.wrapperType != juce::AudioProcessor::wrapperType_AudioUnit ? 1 : 0;
+		tip != m_sentMidiTip)
+	{
+		m_sentMidiTip = tip;
+		call("setMidiTip", {tip == 1});
+	}
 
 	// one setting for every instance: another editor that changes it changes this one too
 	if (const int names = Fw4Processor::modelKnobNames() ? 1 : 0; names != m_sentNames)

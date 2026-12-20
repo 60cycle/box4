@@ -86,6 +86,17 @@ void Fw4Processor::setModelKnobNames(const bool _on)
 	settings().saveIfNeeded();
 }
 
+bool Fw4Processor::midiTipSeen()
+{
+	return settings().getBoolValue("midiTipSeen", false);
+}
+
+void Fw4Processor::setMidiTipSeen()
+{
+	settings().setValue("midiTipSeen", true);
+	settings().saveIfNeeded();
+}
+
 MidiMap& Fw4Processor::midiMapToChange()
 {
 	static MidiMap map;
@@ -203,7 +214,7 @@ juce::String Fw4Processor::afterImport(const juce::String& _summary)
 	return _summary;
 }
 
-bool Fw4Processor::startUnit(const dl4::Product _p, const bool _gesture)
+bool Fw4Processor::startUnit(const dl4::Product _p, const bool _gesture, const bool _factory)
 {
 	// the status keeps naming the unit that runs when this one's image is missing or not what it should be
 	dl4::Image image;
@@ -241,12 +252,19 @@ bool Fw4Processor::startUnit(const dl4::Product _p, const bool _gesture)
 		m_panelUnit.store(static_cast<int>(u));
 	}
 
-	// the running unit's EEPROM and preset are in the memory already: the audio thread copies them every ~0.35 s
+	// the running unit's EEPROM and preset are in the memory already: the audio thread copies them every ~0.35 s.
+	// A factory reset forgets them here, under the same lock that makes the new unit the one to copy from: the unit
+	// that plays until then cannot write its EEPROM back
 	std::optional<Eeprom> eeprom;
 	std::optional<Toe> toe;
 	int preset;
 	{
 		const juce::SpinLock::ScopedLockType sl(m_memoryLock);
+		if (_factory)
+		{
+			m_haveEeprom[u] = false;
+			m_presets[u] = 0;
+		}
 		if (m_haveEeprom[u])
 			eeprom = m_eeproms[u];
 		if (m_haveToe[u])
@@ -920,6 +938,13 @@ void Fw4Processor::handleMidi(const juce::MidiBuffer& _midi)
 		if (std::abs(p->getValue() - _v) > 1.0e-6f)
 			p->setValueNotifyingHost(_v);
 	};
+	// the editor's MIDI light counts channel messages (notes, controllers, program changes and the rest), not the
+	// clock and other system messages, which some setups send all the time
+	uint32_t seen = 0;
+	for (const auto meta : _midi)
+		seen += meta.numBytes > 0 && meta.data[0] < 0xf0 ? 1u : 0u;
+	if (seen > 0)
+		m_midiCount.fetch_add(seen, std::memory_order_relaxed);
 	for (const auto meta : _midi)
 	{
 		const auto msg = meta.getMessage();
