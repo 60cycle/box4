@@ -3,6 +3,16 @@
 What changed for people who use Box4, newest first. Each release has one section, `## <version> (<date>)`;
 its text becomes the release notes.
 
+## 0.5.0 (2026-12-21)
+
+- New: an expression pedal. The treadle beside the pedal rocks from heel to toe. Switched to **Plugged in**, every knob has a heel-down and a toe-down setting and the pedal blends between them, as on the hardware. Its position is a parameter, so the host can automate it.
+- New: MIDI. A foot controller works the four switches, the expression pedal and the knobs. Out of the box, CC 80 to 83 or program change 0 to 3 press the switches and CC 11 moves the pedal. The **MIDI** button in the top bar shows what works each control, and a click there learns anything else. The Audio Unit takes no MIDI: use the VST3 for that, or the host's automation.
+- New top bar: the three pedals in their colours, a display that says what the pedal is doing and what the switches do, and a settings button. Input, knob names, adding firmware and About are in the settings now. The window is a little less tall.
+- New: **Restore factory presets…** in the settings gives the selected pedal its factory presets back. It asks first, and the other pedals keep theirs.
+- New: Box4 tells you when a newer version is out, in the top bar. To find out it asks GitHub at most once a day while its window is open, with nothing but the installed version in the request. Nothing is downloaded or installed by itself, and the README says how to turn the check off.
+- Knob values now always show.
+- Your projects and stored presets load and play as before.
+
 ## 0.4.2 (2026-12-20)
 
 - Much lower latency: Box4 now adds about half a millisecond (22 samples at 48 kHz), down from about 6 ms (280 samples). The host is told the new figure, so tracks stay lined up as before.
