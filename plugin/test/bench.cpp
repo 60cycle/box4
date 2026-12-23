@@ -639,8 +639,10 @@ namespace
 	// -----------------------------------------------------------------------------------------------------------
 	// The pedal on its own. Every model with knobs that move, then what the switches do on each unit: presets, a
 	// sound stored in one, the expression input, two switches at once, and on the DL4 tap tempo and the Loop Sampler.
-	// Two hashes: what plays, and what the pedal shows and keeps (LEDs, settings, EEPROM, the clocks of its two
-	// processors)
+	// Three hashes: what plays; what the pedal shows and keeps (LEDs, whether the effect is on, settings, EEPROM),
+	// 64 frames at a time; and the clocks of its two processors at the end. The clocks say where the emulation
+	// stopped, to the instruction, and that depends on where the JIT ends its blocks: they are listed, and a change
+	// of them alone is reported, but it is not a change of what the pedal does
 	void renderMachine(const dl4::Product _product)
 	{
 		const char* name = RomLibrary::unitId(_product);
@@ -655,7 +657,7 @@ namespace
 		M m(image);
 		m.setModel(3);
 		Guitar guitar(M::SampleRate);
-		Sha256 audio, state;
+		Sha256 audio, state, clocks;
 		Level level;
 		std::vector<float> in(2 * chunk), out(2 * chunk);
 
@@ -757,12 +759,14 @@ namespace
 		press(2, 0.15, 0.4);
 
 		state.add(m.eeprom().data(), sizeof(uint16_t) * m.eeprom().size());
-		state.addValue(m.mcuCycles());
-		state.addValue(m.dspInstructions());
-		state.addValue(m.wordsToDsp());
+		clocks.addValue(m.mcuCycles());
+		clocks.addValue(m.dspInstructions());
+		clocks.addValue(m.wordsToDsp());
 		level.print((std::string("machine-") + name).c_str());
+		std::fprintf(stderr, "machine-%s: %" PRIu64 " 8051 cycles, %" PRIu64 " DSP instructions, %" PRIu64 " words to the DSP\n", name, m.mcuCycles(), m.dspInstructions(), m.wordsToDsp());
 		std::fprintf(g_out, "machine-%s  %s\n", name, audio.hex().c_str());
 		std::fprintf(g_out, "machine-%s-state  %s\n", name, state.hex().c_str());
+		std::fprintf(g_out, "machine-%s-clocks  %s\n", name, clocks.hex().c_str());
 	}
 
 	// the plugin at another rate and block size: three models, the controls, a change of unit
