@@ -30,6 +30,14 @@ add_library(fw4core STATIC ${SIM_DIR}/machine.cpp ${SIM_DIR}/machine.h ${SIM_DIR
 target_include_directories(fw4core PUBLIC ${SIM_DIR} ${THIRD_PARTY}/dsp56300/source)
 target_link_libraries(fw4core PUBLIC dsp56kEmu)
 
+# The pedal and the emulator end up inside the plugin's shared object, and nothing outside it calls them. With the
+# default visibility every call between two of their functions went through the PLT there, and none could be inlined,
+# since another library may replace an exported function
+set_target_properties(fw4core dsp56kEmu dsp56kBase asmjit PROPERTIES
+	C_VISIBILITY_PRESET hidden
+	CXX_VISIBILITY_PRESET hidden
+	VISIBILITY_INLINES_HIDDEN ON)
+
 juce_add_plugin(FW4
 	COMPANY_NAME "60 Cycle"
 	PLUGIN_MANUFACTURER_CODE Fw4x

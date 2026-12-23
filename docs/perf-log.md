@@ -186,3 +186,23 @@ the DSP runs again).
 Below the floor, and the cycles say worse. The samples sat on that load because it was where the processor waited
 for the work before it to finish, not because the load itself was the cost.
 
+### 4. Hidden visibility for the pedal and the emulator libraries: kept
+
+`fw4core`, `dsp56kEmu`, `dsp56kBase` and `asmjit` were compiled with the default visibility, so inside the plugin's
+shared object every call between two of their functions went through the PLT and none could be inlined
+(`waitingInstructions`, `Cpu::interrupts`, `calcAddressingMode` show as `@plt` in the profile). Expected: 3 to 6 %.
+
+| against 2 | |
+|---|---|
+| quiet ms/s, all | 76.49 → 63.31, **−17.2 %** |
+| a model playing / model change / project load | −17.6 % / −16.9 % / −17.4 % |
+| DL4 / MM4 / FM4 | −22.4 % / −14.4 % / −13.9 % |
+| quiet cycles, all | 377.9 M → 312.4 M, −17.3 % |
+| instructions | 985.8 M → 869.3 M per s, −11.8 % |
+| worst block, quiet | 1482 → 1231 µs, −17.0 % |
+| load, quiet CPU ms (new / project) | 121.9 → 105.0 / 105.3 → 89.0 |
+| VST3 `Box4.so` | 8 962 248 → 8 672 416 bytes (stripped 7 395 744 → 7 103 168), `dlopen` 2.30 → 1.74 ms |
+| Standalone `Box4` | 8 985 576 → 9 070 240 bytes (stripped 7 293 136 → 7 375 056): more is inlined |
+
+Renders the same, `fw4test` passes. Three times what was expected.
+
