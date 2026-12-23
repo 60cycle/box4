@@ -165,3 +165,24 @@ priority numbers, together they gain on both. The FM4, which loads no overlays, 
 Late in a session an MM4 model change is no cheaper than before (about 1.9 ms, without the guard), the big gain
 is in the first changes of a session, which were the worst blocks.
 
+Profile after 1 and 2 (shares of the audio thread): the loop around the DSP 29.2 % (`stepDsp` 20.4 %,
+`waitingInstructions` 6.0 %, `dspExecNop` 2.3 %), the DSP's code 17.9 %, peripherals and interrupts 15.3 %, the 8051
+13.2 %, JIT mode checks 6.7 %, trampoline 5.8 %, coupling of the 8051 4.1 %, the plugin 2.8 %, JIT compiling 0.3 %.
+
+### 3. `fastForward` without the 16-byte load: reverted
+
+45 % of the samples of `stepDsp` (9 % of the audio thread) were on the instruction after one 16-byte load of the
+DSP's instruction and cycle counters, which the JIT's code had just written as two 8-byte stores: a load that cannot
+be forwarded from the store buffer. Expected: 3 to 6 % off, by adding to the two counters apart (the cycles before
+the DSP runs again).
+
+| against 2 | |
+|---|---|
+| quiet ms/s, all | 79.60 → 79.53, −0.09 % |
+| quiet cycles, all | 376.1 M → 379.8 M, +0.98 % |
+| instructions | +0.41 % |
+| worst block, quiet | 1542 → 1517 µs, −1.6 % |
+
+Below the floor, and the cycles say worse. The samples sat on that load because it was where the processor waited
+for the work before it to finish, not because the load itself was the cost.
+
