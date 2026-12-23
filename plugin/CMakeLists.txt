@@ -95,6 +95,23 @@ target_link_libraries(fw4test PRIVATE FW4 juce::juce_recommended_config_flags)
 target_include_directories(fw4test PRIVATE $<TARGET_PROPERTY:FW4,INCLUDE_DIRECTORIES>)
 target_compile_definitions(fw4test PRIVATE $<TARGET_PROPERTY:FW4,COMPILE_DEFINITIONS>)
 
+# the benchmark and the fixed renders, see tools/bench.py (not part of the plugin). The code under test sits in a
+# shared object, as it does in the VST3, so that calls between its parts cost what they cost there. Linux only
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+	add_library(fw4benchlib SHARED EXCLUDE_FROM_ALL test/bench.cpp)
+	target_link_libraries(fw4benchlib PRIVATE FW4 juce::juce_recommended_config_flags)
+	target_include_directories(fw4benchlib PRIVATE $<TARGET_PROPERTY:FW4,INCLUDE_DIRECTORIES>)
+	target_compile_definitions(fw4benchlib PRIVATE $<TARGET_PROPERTY:FW4,COMPILE_DEFINITIONS>)
+	target_compile_options(fw4benchlib PRIVATE -fno-builtin-malloc -fno-builtin-free -fno-builtin-calloc -fno-builtin-realloc)
+	add_executable(fw4bench EXCLUDE_FROM_ALL test/bench_main.cpp)
+	target_link_libraries(fw4bench PRIVATE fw4benchlib)
+	set_target_properties(fw4benchlib fw4bench PROPERTIES
+		OUTPUT_NAME fw4bench
+		LIBRARY_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/bench
+		RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/bench
+		BUILD_RPATH "\$ORIGIN")
+endif()
+
 # loads the built VST3 like a JUCE host does (not part of the plugin)
 juce_add_console_app(fw4host PRODUCT_NAME "fw4host")
 set_target_properties(fw4host PROPERTIES EXCLUDE_FROM_ALL TRUE)
