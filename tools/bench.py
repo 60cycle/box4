@@ -3,13 +3,23 @@
 
   tools/bench.py render [DIR] [--update]         the fixed renders against plugin/test/renders.sha256
   tools/bench.py run [DIR] [-n 7]                one build
-  tools/bench.py ab DIR_A DIR_B [-n 5]           two builds by turns (A B A B ...), and the difference
+  tools/bench.py ab DIR_A DIR_B [-n 7]           two builds by turns (A B, B A, A B ...), and the difference
   tools/bench.py show FILE [FILE]                a saved result, or two side by side
   tools/bench.py sizes BUILD_DIR                 what the binaries weigh and how long the VST3 takes to load
 
 DIR is a folder with fw4bench and libfw4bench.so (default plugin/build-perf/bench). Copy it to keep a build for a
-later comparison. Every run is tied to one processor (--cpu, default: the least busy core) and its hashes are
-compared with the reference: a run that plays anything else fails. Linux only.
+later comparison. The hashes of every run are compared with the reference: a run that plays anything else fails.
+Linux only.
+
+The runs do the same work to the instruction, so what differs between them is what else the computer was doing.
+Two things are done about that:
+- Every run is tied to one processor (--cpu, default: the least busy core), and unless --no-guard is given a
+  program that only waits is tied to the core's other hardware thread, so that the scheduler puts nothing else
+  there. A program working on that thread makes the benchmark a third slower; with the guard the core is always
+  shared in the same way, which costs a constant fifth against a core that is otherwise idle.
+- Besides the median, least and most of the runs, the report has every block's own least ("quiet") and median
+  ("typical") over the runs, summed. Cycles do not depend on the clock rate, which follows the load of the other
+  cores: the quiet cycles are the steadiest number here.
 """
 
 import argparse
@@ -63,6 +73,44 @@ def cpu_busy(seconds):
     return {c: 1.0 - (b[c][1] - a[c][1]) / max(1, b[c][0] - a[c][0]) for c in a}
 
 
+def thread_siblings(cpu):
+    """The hardware threads of the core that cpu belongs to."""
+    try:
+        text = open("/sys/devices/system/cpu/cpu%d/topology/thread_siblings_list" % cpu).read().strip()
+    except OSError:
+        return [cpu]
+    threads = []
+    for part in text.split(","):
+        lo, _, hi = part.partition("-")
+        threads += range(int(lo), int(hi or lo) + 1)
+    return threads
+
+
+class Guard:
+    """fw4bench guard on the other threads of the benchmark's core, for as long as the runs take."""
+
+    def __init__(self, bench_dir, cpu, enabled):
+        self.procs = []
+        self.cpus = [t for t in thread_siblings(cpu) if t != cpu] if enabled else []
+        for t in self.cpus:
+            self.procs.append(subprocess.Popen(["taskset", "-c", str(t), os.path.join(bench_dir, "fw4bench"), "guard"],
+                                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+        if self.procs:
+            time.sleep(0.3)
+            if any(p.poll() is not None for p in self.procs):
+                self.stop()
+                sys.exit("%s has no guard mode: build it again, or pass --no-guard" % os.path.join(bench_dir, "fw4bench"))
+
+    def stop(self):
+        for p in self.procs:
+            p.kill()
+            p.wait()
+        self.procs = []
+
+    def __str__(self):
+        return "guard on cpu %s" % ",".join(map(str, self.cpus)) if self.cpus else "no guard"
+
+
 def pick_cpu(arg):
     """The processor to run on: the one asked for, or the first thread of the core that does the least."""
     if arg not in (None, "auto"):
@@ -71,11 +119,7 @@ def pick_cpu(arg):
     busy = cpu_busy(1.0)
     best = None
     for cpu in sorted(allowed):
-        try:
-            sib = open("/sys/devices/system/cpu/cpu%d/topology/thread_siblings_list" % cpu).read().strip()
-            threads = [int(x) for x in sib.replace("-", ",").split(",")]
-        except OSError:
-            threads = [cpu]
+        threads = thread_siblings(cpu)
         if cpu != min(threads):
             continue
         load = sum(busy.get(t, 0.0) for t in threads) + (0.05 if cpu == 0 else 0.0)  # cpu 0 takes most interrupts
@@ -84,15 +128,13 @@ def pick_cpu(arg):
     return best[1]
 
 
-def run_once(bench_dir, cpu, units=None):
+def run_once(bench_dir, cpu):
     """One run of fw4bench: its numbers, reduced to one value per metric."""
     exe = os.path.join(bench_dir, "fw4bench")
     tmp = tempfile.mkdtemp(prefix="fw4bench-")
     try:
         js, blk = os.path.join(tmp, "run.json"), os.path.join(tmp, "run.blocks")
         cmd = ["taskset", "-c", str(cpu), exe, "bench", "--json", js, "--blocks", blk]
-        if units:
-            cmd += ["--units", units]
         r0 = resource.getrusage(resource.RUSAGE_CHILDREN)
         t0 = time.monotonic()
         p = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
@@ -101,9 +143,10 @@ def run_once(bench_dir, cpu, units=None):
         if p.returncode != 0:
             sys.exit("fw4bench failed (%d): %s" % (p.returncode, p.stderr.decode(errors="replace")[-2000:]))
         data = json.load(open(js))
-        blocks = array.array("I")
+        pairs = array.array("I")
         with open(blk, "rb") as f:
-            blocks.frombytes(f.read())
+            pairs.frombytes(f.read())
+        blocks, block_cycles = pairs[0::2], pairs[1::2]  # ns and cycles of every block
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
@@ -152,26 +195,56 @@ def run_once(bench_dir, cpu, units=None):
     for kind in ("new", "state", "switch"):
         loads = [l for l in data["loads"] if l["kind"] == kind]
         if loads:
-            m["load_%s_wall_ms" % kind] = statistics.median(l["wall_ms"] for l in loads)
-            m["load_%s_cpu_ms" % kind] = statistics.median(l["cpu_ms"] for l in loads)
+            m["load_%s_wall_ms" % kind] = statistics.mean(l["wall_ms"] for l in loads)
+            m["load_%s_cpu_ms" % kind] = statistics.mean(l["cpu_ms"] for l in loads)
     m["run_wall_s"] = wall
     m["run_cpu_s"] = (r1.ru_utime + r1.ru_stime) - (r0.ru_utime + r0.ru_stime)
-    return {"metrics": m, "hashes": data["hashes"], "blocks": blocks}
+    ranges = [(x["unit"], x["class"], x["blocks"], x["samples"]) for x in seg]
+    loads = [(l["kind"], l["cpu_ms"]) for l in data["loads"]]
+    return {"metrics": m, "hashes": data["hashes"], "blocks": blocks, "block_cycles": block_cycles if data.get("counters") else None,
+            "ranges": ranges, "loads": loads, "rate": rate}
 
 
 def aggregate(runs):
-    """Median, least and most of every metric over the runs, and the worst block once every block's time is the
-    median of what it took in each run (one interrupt in one run does not make a worst block)."""
+    """Median, least and most of every metric over the runs. Then the same audio block by block: other programs
+    disturb a run for seconds at a time, so the least a block took in any run is what it costs when nothing is in
+    the way ("quiet"), and the median what it mostly costs ("typical")."""
     agg = {}
     for key in runs[0]["metrics"]:
         v = [r["metrics"][key] for r in runs if key in r["metrics"]]
         agg[key] = {"median": statistics.median(v), "min": min(v), "max": max(v), "values": v}
-    lengths = {len(r["blocks"]) for r in runs}
-    if len(lengths) == 1 and len(runs) > 1:
-        n = len(runs)
-        per_block = (sorted(col)[n // 2] if n % 2 else sum(sorted(col)[n // 2 - 1:n // 2 + 1]) / 2 for col in zip(*(r["blocks"] for r in runs)))
-        worst = max(per_block) / 1e3
-        agg["worst_block_steady_us"] = {"median": worst, "min": worst, "max": worst, "values": [worst]}
+
+    def single(key, value):
+        agg[key] = {"median": value, "min": value, "max": value, "values": [value]}
+
+    if len({len(r["blocks"]) for r in runs}) == 1 and len({tuple(r["ranges"]) for r in runs}) == 1:
+        series = [("ms", "blocks", 1e-6, 1e-3)]
+        if all(r["block_cycles"] is not None for r in runs):
+            series.append(("Mcycles", "block_cycles", 1e-6, 1e-3))
+        for what, field, scale, block_scale in series:
+            columns = list(zip(*(r[field] for r in runs)))
+            for name, per_block in (("quiet", [min(c) for c in columns]), ("typical", [statistics.median(c) for c in columns])):
+                amount, samples, worst, at = {}, {}, {}, 0
+                for unit, cls, blocks, count in runs[0]["ranges"]:
+                    part = per_block[at:at + blocks]
+                    at += blocks
+                    for key in ("", "." + cls, "." + unit):
+                        amount[key] = amount.get(key, 0) + sum(part)
+                        samples[key] = samples.get(key, 0) + count
+                        if part:
+                            worst[key] = max(worst.get(key, 0), max(part))
+                for key in amount:
+                    if samples[key]:
+                        single("%s_%s_per_s%s" % (name, what, key), amount[key] * scale / (samples[key] / runs[0]["rate"]))
+                for key in worst:
+                    if not key or key[1:] in CLASSES:
+                        single("worst_block_%s_%s%s" % (name, "us" if what == "ms" else "kcycles", key), worst[key] * block_scale)
+    # the same for the loads: the least each one took in any run, then their mean
+    if len({tuple(kind for kind, _ in r["loads"]) for r in runs}) == 1:
+        for kind in ("new", "state", "switch"):
+            least = [min(r["loads"][i][1] for r in runs) for i, l in enumerate(runs[0]["loads"]) if l[0] == kind]
+            if least:
+                single("load_quiet_%s_cpu_ms" % kind, statistics.mean(least))
     return agg
 
 
@@ -187,19 +260,57 @@ HEADLINE = [
     ("cpu_ms_per_s.dl4", "  DL4"),
     ("cpu_ms_per_s.mm4", "  MM4"),
     ("cpu_ms_per_s.fm4", "  FM4"),
+    ("quiet_ms_per_s", "quiet: CPU ms per s, all"),
+    ("quiet_ms_per_s.steady", "  a model playing"),
+    ("quiet_ms_per_s.fresh", "  after a project load"),
+    ("quiet_ms_per_s.load", "  0.5 s after a model change"),
+    ("quiet_ms_per_s.knobs", "  knobs turning"),
+    ("quiet_ms_per_s.presets", "  preset switches"),
+    ("quiet_ms_per_s.pedal", "  expression pedal"),
+    ("quiet_ms_per_s.switch", "  1 s after a unit change"),
+    ("quiet_ms_per_s.dl4", "  DL4"),
+    ("quiet_ms_per_s.mm4", "  MM4"),
+    ("quiet_ms_per_s.fm4", "  FM4"),
+    ("quiet_Mcycles_per_s", "quiet: M cycles per s, all"),
+    ("quiet_Mcycles_per_s.steady", "  a model playing"),
+    ("quiet_Mcycles_per_s.fresh", "  after a project load"),
+    ("quiet_Mcycles_per_s.load", "  0.5 s after a model change"),
+    ("quiet_Mcycles_per_s.knobs", "  knobs turning"),
+    ("quiet_Mcycles_per_s.presets", "  preset switches"),
+    ("quiet_Mcycles_per_s.pedal", "  expression pedal"),
+    ("quiet_Mcycles_per_s.switch", "  1 s after a unit change"),
+    ("quiet_Mcycles_per_s.dl4", "  DL4"),
+    ("quiet_Mcycles_per_s.mm4", "  MM4"),
+    ("quiet_Mcycles_per_s.fm4", "  FM4"),
+    ("typical_ms_per_s", "typical: CPU ms per s, all"),
+    ("typical_ms_per_s.steady", "  a model playing"),
+    ("typical_ms_per_s.fresh", "  after a project load"),
+    ("typical_ms_per_s.load", "  0.5 s after a model change"),
     ("worst_block_us", "worst block, us"),
-    ("worst_block_steady_us", "  with every block's median"),
-    ("worst_block_us.steady", "  a model playing"),
-    ("worst_block_us.load", "  after a model change"),
-    ("worst_block_us.fresh", "  after a project load"),
-    ("worst_block_us.switch", "  after a unit change"),
+    ("worst_block_quiet_us", "quiet: worst block, us"),
+    ("worst_block_quiet_us.steady", "  a model playing"),
+    ("worst_block_quiet_us.load", "  after a model change"),
+    ("worst_block_quiet_us.fresh", "  after a project load"),
+    ("worst_block_quiet_us.knobs", "  knobs turning"),
+    ("worst_block_quiet_us.presets", "  preset switches"),
+    ("worst_block_quiet_us.pedal", "  expression pedal"),
+    ("worst_block_quiet_us.switch", "  after a unit change"),
+    ("worst_block_typical_us", "typical: worst block, us"),
+    ("worst_block_quiet_kcycles", "quiet: worst block, k cycles"),
+    ("worst_block_quiet_kcycles.steady", "  a model playing"),
+    ("worst_block_quiet_kcycles.load", "  after a model change"),
+    ("worst_block_quiet_kcycles.fresh", "  after a project load"),
+    ("worst_block_quiet_kcycles.presets", "  preset switches"),
+    ("worst_block_quiet_kcycles.switch", "  after a unit change"),
     ("block_p999_us", "block, 99.9th percentile, us"),
     ("block_median_us", "block, median, us"),
     ("instr_M_per_s", "instructions, M per s of audio"),
+    ("instr_M_per_s.steady", "  a model playing"),
     ("cycles_M_per_s", "cycles, M per s of audio"),
     ("ipc", "instructions per cycle"),
     ("allocs_per_s", "allocations per s of audio, all"),
     ("allocs_per_s.steady", "  a model playing"),
+    ("allocs_per_s.fresh", "  after a project load"),
     ("allocs_per_s.load", "  after a model change"),
     ("allocs_per_s.knobs", "  knobs turning"),
     ("alloc_kb_per_s", "allocated KiB per s of audio"),
@@ -209,9 +320,13 @@ HEADLINE = [
     ("mem.rss_peak_kb", "peak RSS of the run, KiB"),
     ("load_new_wall_ms", "new instance to sound, ms"),
     ("load_new_cpu_ms", "  CPU ms"),
+    ("load_quiet_new_cpu_ms", "  quiet: CPU ms"),
     ("load_state_wall_ms", "project load to sound, ms"),
     ("load_state_cpu_ms", "  CPU ms"),
+    ("load_quiet_state_cpu_ms", "  quiet: CPU ms"),
     ("load_switch_wall_ms", "unit change to sound, ms"),
+    ("load_switch_cpu_ms", "  CPU ms"),
+    ("load_quiet_switch_cpu_ms", "  quiet: CPU ms"),
     ("run_cpu_s", "whole run, CPU s"),
     ("run_wall_s", "whole run, wall s"),
 ]
@@ -245,6 +360,12 @@ def print_two(a, b, name_a, name_b):
                   fmt(x["min"]) + ".." + fmt(x["max"]), fmt(y["min"]) + ".." + fmt(y["max"])))
 
 
+def one_line(r):
+    m = r["metrics"]
+    return "%.3f ms/s, %.1f M cycles/s, %.3f instructions per cycle, worst block %.0f us" % (
+        m["cpu_ms_per_s"], m.get("cycles_M_per_s", 0.0), m.get("ipc", 0.0), m["worst_block_us"])
+
+
 def save(path, payload):
     if path:
         os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
@@ -255,16 +376,20 @@ def save(path, payload):
 def cmd_run(args):
     ref = read_reference()
     cpu = pick_cpu(args.cpu)
-    print("%s on cpu %d, %d runs" % (args.dir, cpu, args.n), file=sys.stderr)
+    guard = Guard(args.dir, cpu, not args.no_guard)
+    print("%s on cpu %d (%s), %d runs" % (args.dir, cpu, guard, args.n), file=sys.stderr)
     runs, ok = [], True
-    for i in range(args.n):
-        r = run_once(args.dir, cpu, args.units)
-        ok &= check_hashes(r["hashes"], ref, "run %d" % (i + 1))
-        print("  run %d: %.3f ms/s, worst block %.0f us" % (i + 1, r["metrics"]["cpu_ms_per_s"], r["metrics"]["worst_block_us"]), file=sys.stderr)
-        runs.append(r)
+    try:
+        for i in range(args.n):
+            r = run_once(args.dir, cpu)
+            ok &= check_hashes(r["hashes"], ref, "run %d" % (i + 1))
+            print("  run %d: %s" % (i + 1, one_line(r)), file=sys.stderr)
+            runs.append(r)
+    finally:
+        guard.stop()
     agg = aggregate(runs)
     print_one(agg, os.path.basename(os.path.normpath(args.dir)))
-    save(args.save, {"dir": args.dir, "cpu": cpu, "agg": agg})
+    save(args.save, {"dir": args.dir, "cpu": cpu, "guard": guard.cpus, "agg": agg})
     print("hashes: %s" % ("the same as the reference" if ok else "DIFFERENT"))
     return 0 if ok else 1
 
@@ -272,19 +397,23 @@ def cmd_run(args):
 def cmd_ab(args):
     ref = read_reference()
     cpu = pick_cpu(args.cpu)
-    print("A = %s, B = %s, cpu %d, %d runs each by turns" % (args.a, args.b, cpu, args.n), file=sys.stderr)
+    guard = Guard(args.b, cpu, not args.no_guard)
+    print("A = %s, B = %s, cpu %d (%s), %d runs each by turns" % (args.a, args.b, cpu, guard, args.n), file=sys.stderr)
     runs = {"a": [], "b": []}
     ok = True
-    for i in range(args.n):
-        # A B, B A, A B ...: neither is always the one that runs first
-        for which in (("a", "b") if i % 2 == 0 else ("b", "a")):
-            r = run_once(args.a if which == "a" else args.b, cpu, args.units)
-            ok &= check_hashes(r["hashes"], ref, "%s run %d" % (which.upper(), i + 1))
-            print("  %s %d: %.3f ms/s, worst block %.0f us" % (which.upper(), i + 1, r["metrics"]["cpu_ms_per_s"], r["metrics"]["worst_block_us"]), file=sys.stderr)
-            runs[which].append(r)
+    try:
+        for i in range(args.n):
+            # A B, B A, A B ...: neither is always the one that runs first
+            for which in (("a", "b") if i % 2 == 0 else ("b", "a")):
+                r = run_once(args.a if which == "a" else args.b, cpu)
+                ok &= check_hashes(r["hashes"], ref, "%s run %d" % (which.upper(), i + 1))
+                print("  %s %d: %s" % (which.upper(), i + 1, one_line(r)), file=sys.stderr)
+                runs[which].append(r)
+    finally:
+        guard.stop()
     a, b = aggregate(runs["a"]), aggregate(runs["b"])
     print_two(a, b, "A", "B")
-    save(args.save, {"a": {"dir": args.a, "agg": a}, "b": {"dir": args.b, "agg": b}, "cpu": cpu})
+    save(args.save, {"a": {"dir": args.a, "agg": a}, "b": {"dir": args.b, "agg": b}, "cpu": cpu, "guard": guard.cpus})
     print("hashes: %s" % ("the same as the reference" if ok else "DIFFERENT"))
     return 0 if ok else 1
 
@@ -374,18 +503,17 @@ def main():
         p.add_argument("--cpu", default=os.environ.get("FW4BENCH_CPU", "auto"), help="processor to run on (default: the least busy core)")
         p.add_argument("-n", type=int, default=n, help="runs (of each build)")
         p.add_argument("--save", help="write the result to this file")
+        p.add_argument("--no-guard", action="store_true", help="leave the other hardware thread of the core to the scheduler")
 
     p = sub.add_parser("run")
     p.add_argument("dir", nargs="?", default=DEFAULT_DIR)
-    p.add_argument("--units", help="only these units, e.g. dl4,fm4 (their hashes are still checked)")
     common(p, 7)
     p.set_defaults(func=cmd_run)
 
     p = sub.add_parser("ab")
     p.add_argument("a")
     p.add_argument("b")
-    p.add_argument("--units")
-    common(p, 5)
+    common(p, 7)
     p.set_defaults(func=cmd_ab)
 
     p = sub.add_parser("show")

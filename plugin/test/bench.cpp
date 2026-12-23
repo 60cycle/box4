@@ -6,10 +6,13 @@
 //
 // bench: every installed unit through Fw4Processor::processBlock at 48 kHz in blocks of 64 samples, the smallest
 // a host is likely to ask for. Each block is timed on its own (CPU time of the calling thread, and cycles and
-// instructions where the kernel allows the counters), and the memory it takes or frees is counted.
+// instructions where the kernel allows the counters), and the memory it takes or frees is counted. --blocks
+// writes two 32-bit numbers for every block: its nanoseconds and its cycles.
 //   tour:  one instance per unit. Every model in turn (0.5 s after the selector's move, then 1 s), knobs turned a
 //          block at a time, three preset switches, the expression pedal, and a change to the next unit.
 //   fresh: five models per unit, each in a new instance that gets its state as a host gives it when a project loads.
+//   --units is for a profile of one unit: what a unit plays depends on those before it, so the reference hashes
+//   are those of a run with all three.
 // render: the pedal on its own (dl4::Machine), where nothing covers a model load, and the plugin at other host rates
 // and block sizes. Prints "name sha256" of what plays.
 //
@@ -332,7 +335,7 @@ namespace
 	struct Results
 	{
 		std::vector<Segment> segments;
-		std::vector<uint32_t> blockNs;
+		std::vector<uint32_t> blockNs;	// for every block its time, then its cycles
 		std::vector<LoadTime> loads;
 		std::vector<std::pair<std::string, std::string>> hashes;
 		std::vector<std::pair<std::string, long>> memory;
@@ -407,6 +410,7 @@ namespace
 				s.allocBytes += g_allocBytes - b0;
 				s.frees += g_frees - f0;
 				m_results->blockNs.push_back(static_cast<uint32_t>(std::min<uint64_t>(ns, 0xffffffffu)));
+				m_results->blockNs.push_back(static_cast<uint32_t>(std::min<uint64_t>(c1 - c0, 0xffffffffu)));
 			}
 		}
 
@@ -501,7 +505,7 @@ namespace
 		Results res;
 		Counters counters;
 		res.counters = counters.ok();
-		res.blockNs.reserve(200000);
+		res.blockNs.reserve(400000);
 		res.segments.reserve(512);
 		res.memory.emplace_back("rss_start_kb", statusKb("VmRSS"));
 		const long heapStart = heapKb();
@@ -596,7 +600,7 @@ namespace
 		// what came of it
 		FILE* out = _jsonFile != nullptr ? std::fopen(_jsonFile, "w") : g_out;
 		if (out == nullptr) { std::fprintf(stderr, "cannot write %s\n", _jsonFile); return 2; }
-		std::fprintf(out, "{\n  \"version\": 1, \"rate\": %.0f, \"block\": %d, \"counters\": %s,\n  \"segments\": [\n", g_benchRate, g_benchBlock, res.counters ? "true" : "false");
+		std::fprintf(out, "{\n  \"version\": 2, \"rate\": %.0f, \"block\": %d, \"counters\": %s,\n  \"segments\": [\n", g_benchRate, g_benchBlock, res.counters ? "true" : "false");
 		for (size_t i = 0; i < res.segments.size(); ++i)
 		{
 			const auto& s = res.segments[i];
