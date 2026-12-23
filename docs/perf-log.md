@@ -206,3 +206,42 @@ shared object every call between two of their functions went through the PLT and
 
 Renders the same, `fw4test` passes. Three times what was expected.
 
+Profile after 4 (shares of the audio thread): the loop around the DSP 32.5 % (`stepDsp`, now inlined in
+`Machine::process`, 23.0 %, `waitingInstructions` 6.6 %, the interrupt function 2.6 %), the DSP's code 19.8 %, the
+8051 11.7 %, peripherals and interrupts 11.0 %, trampoline 7.9 %, JIT mode checks 5.8 %, coupling of the 8051 3.4 %,
+the plugin 3.1 %.
+
+The samples inside the loop sit on loads of what the generated code has just stored (attempt 3 was one of them), and
+they move with every change, so from here on a scratch harness counts instead: the pedal alone, with the processor's
+instruction counter read around each part of the loop. Per audio frame, DL4 with a delay model, 19 500 instructions:
+
+| part | instructions per frame | |
+|---|---|---|
+| generated code with the way into it and back | 10 700 | 25 entries, 19 of them in the audio interrupt |
+| the DSP's peripherals while it waits | 2 550 | 10 runs of 255 |
+| the 8051 | 2 520 | 15.7 instructions of 161 |
+| the test whether the DSP waits | 1 300 | 34 calls of 38 |
+| the loop itself, sample conversion, the harness | 2 400 | |
+
+Branch mispredictions are 0.6 % of all branches (most of them the 8051's opcode switch), instructions per cycle 2.8:
+no single stall, the time goes with the instruction count.
+
+### 5. The peripherals called directly while the DSP waits: kept
+
+The DSP's main program waits in a jump onto itself. Its turns are counted up to the one before which the peripherals
+run; for that one the emulator was entered, which calls the peripherals and runs the one jump in generated code, ten
+times a frame. Now `stepDsp` calls the peripherals itself and counts the turn. Expected: 550 instructions a frame
+less on the harness (2.8 %), half of that in time.
+
+| against 4 | |
+|---|---|
+| quiet ms/s, all | 63.92 → 62.99, **−1.46 %** |
+| a model playing / model change / project load | −1.49 % / −1.71 % / −1.52 % |
+| DL4 / MM4 / FM4 | −1.2 % / −1.3 % / −1.9 % |
+| quiet cycles, all | 312.5 M → 307.6 M, −1.56 % |
+| instructions | 869.3 M → 842.7 M per s, −3.06 % |
+| worst block, quiet | 1259 → 1232 µs, −2.2 % |
+
+Renders the same, all lines, the clocks too: the emulation is at the same instruction at every point.
+`fw4test` passes.
+

@@ -521,7 +521,16 @@ namespace dl4
 				if (cycles == 0)
 					cycles = m_dsp->calcOpcodeCycles(m_dsp->getPC().toWord());
 				m_dsp->fastForward(static_cast<dsp56k::TWord>(turns), static_cast<dsp56k::TWord>(turns * cycles));
-				continue;	// the target may be reached with that
+				// The main program's wait was counted up to the turn before which the peripherals run. The emulator would
+				// now call them and then run that one jump in generated code, ten times a frame: here they are called
+				// and the turn is counted, which is the same without the way into the generated code and back
+				if (kind != 0 || m_dsp->getRemainingPeripheralsCycles() != 0 || m_dsp->getInterruptFunc() != m_dsp->getExecPeripheralsFunc())
+					continue;	// the target may be reached with that
+				if (!(m_dsp->getInstructionCounter() < target && execs++ < 4ull * _instructions))
+					break;
+				m_dsp->getExecPeripheralsFunc()(m_dsp.get());
+				m_dsp->fastForward(1, cycles);
+				continue;
 			}
 			m_dsp->exec();
 		}
