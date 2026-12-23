@@ -113,3 +113,55 @@ cycle counter with one SSE instruction, right after the JIT wrote the two as 8-b
 Each line: what was expected, what was measured (new against previous kept build, 7 runs each by turns, guard on),
 and what became of it.
 
+### 1. No volatile program memory (`cfg.trackVolatilePMemory = false`): not kept on its own
+
+Expected: the per sample code stays in whole blocks after a model's overlay was loaded, 30 % off a model playing
+on DL4 and MM4, nothing on the FM4; a model change may cost more.
+
+| against the unchanged build | |
+|---|---|
+| quiet ms/s, all | 97.55 → 76.91, **−21.2 %** |
+| a model playing | 100.12 → 76.23, −23.9 % |
+| DL4 / MM4 / FM4 | −21.1 % / −35.2 % / −0.1 % |
+| instructions | 1166.7 M → 986.0 M per s, −15.5 % |
+| worst block, quiet | 5055 → 6152 µs, **+21.7 %** |
+| worst block at a preset switch | 2588 → 5746 µs |
+
+Audio: the same to the bit in all 16 renders. The state hash of the DL4 on its own changed, and a trace of old
+against new showed why: every chunk of 64 frames has the same samples, LEDs, settings and at the end the same
+EEPROM, but the DSP's instruction count at the end of a chunk is up to 101 higher and the 8051's cycle count 1
+(for a moment up to 392, while a command is sent). Blocks end elsewhere, so the peripherals, which run between
+blocks, run some instructions later. The clocks were taken out of the state hash into lines of their own
+(commit 55a1abf, reference written again from the unchanged code).
+
+The average gains a fifth, the worst block loses a fifth: with tracking on, later loads of a model were built from
+cached single instruction blocks, with it off the whole routine is compiled again every time (a DL4 model that
+costs 4.2 ms each time it is selected, where it cost 1 ms from the second time on). Both are first priority, so
+this was not kept alone. A profile of 200 model changes in a row: the JIT's optimizer and the instruction queries
+it makes are 14 % of everything, the code generator under 1 %.
+
+### 2. No JIT optimizer (`cfg.enableOptimizer = false`), on top of 1: kept together with 1
+
+Expected: the block with a model change costs a fraction, a model playing a few percent more.
+
+| | against attempt 1 | 1 and 2 against the unchanged build |
+|---|---|---|
+| quiet ms/s, all | 77.02 → 77.57, +0.72 % | 99.25 → 78.70, **−20.7 %** |
+| a model playing | +1.40 % | 101.82 → 78.41, −23.0 % |
+| 0.5 s after a model change | −0.30 % | 97.37 → 75.95, −22.0 % |
+| after a project load | +0.65 % | 82.89 → 78.50, −5.3 % |
+| DL4 / MM4 / FM4 | +0.9 % / +0.2 % / +1.0 % | −21.0 % / −34.9 % / +1.0 % |
+| quiet cycles, all | +0.24 % | 477.2 M → 378.1 M, −20.8 % |
+| worst block, quiet | 6020 → 1509 µs, −74.9 % | 5134 → 1528 µs, **−70.2 %** |
+| worst block while a model plays | −38 % | 629 → 240 µs |
+| worst block at a preset switch | −75 % | 2589 → 1480 µs |
+| worst block after a project load | −57 % | 235 → 310 µs |
+| allocations per s of audio | 0 | 1692.7 → 1566.6, bytes −44.6 % |
+| load, quiet CPU ms (new / project) | −2.5 % / −3.2 % | 129.7 → 125.1 / 115.0 → 108.2 |
+
+Renders the same (clocks of the DL4 as in 1), `fw4test` passes. The optimizer was worth 0.7 % of the average and
+cost three quarters of the worst block. Kept as one change with 1: each alone loses on one of the two first
+priority numbers, together they gain on both. The FM4, which loads no overlays, pays 1 % for the optimizer.
+Late in a session an MM4 model change is no cheaper than before (about 1.9 ms, without the guard), the big gain
+is in the first changes of a session, which were the worst blocks.
+

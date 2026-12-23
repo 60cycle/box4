@@ -104,6 +104,15 @@ namespace dl4
 		cfg.doLoopExitOnPendingInterrupt = true;
 		// FM4 model 8 ends a DO loop with a BSR (P:$43C): without this the loop never retires and the DSP stops
 		cfg.supportBranchAtLoopEnd = true;
+		// The DL4 and MM4 load a model's routines into program memory. The JIT would mark every word of them as
+		// volatile for good and build no block across one: with each model loaded the per sample code ran in more
+		// and shorter blocks (82 entries a frame after one turn of the selector, 200 after twelve) and never recovered.
+		// A block at a written address is thrown away and built again either way
+		cfg.trackVolatilePMemory = false;
+		// Whole blocks have to be built again after each model's load, in the audio block that runs them first, and
+		// nearly all of that time was the JIT's optimizer (6 ms for one block of 1.3 ms, where the code generator
+		// itself takes a fraction of a millisecond). What it saves while a model plays is under 1 %
+		cfg.enableOptimizer = false;
 		m_dsp->getJit().setConfig(cfg);
 		// The JIT's table of entry points must cover every address the DSP can run. Elsewhere dsp56300 maps it for all of
 		// P memory at once; on macOS it grows it only as far as program memory has been written through the DSP. The boot
