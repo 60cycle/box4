@@ -150,6 +150,10 @@ namespace mcs51
 		if (!(ie & 0x80))
 			return false;
 		const uint8_t tcon = sfr(TCON);
+		// Nothing asks (IE0, TF0, IE1, TF1), which is the case before nearly every instruction: the table below
+		// was built and gone through each time
+		if (!(tcon & 0xaa))
+			return false;
 		struct Src { bool pending; uint8_t enable; uint16_t vector; uint8_t clear; };
 		const Src srcs[] =
 		{

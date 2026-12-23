@@ -245,3 +245,30 @@ less on the harness (2.8 %), half of that in time.
 Renders the same, all lines, the clocks too: the emulation is at the same instruction at every point.
 `fw4test` passes.
 
+### 6. The 8051's interrupt test ends early when nothing asks: kept
+
+`Cpu::interrupts()` runs before every instruction of the 8051 and built a table of the four sources each time, then
+went through it for both priority levels. Now it returns as soon as none of the four request flags is set. Expected
+from the harness: 416 instructions a frame less (2.2 to 2.5 %).
+
+| against 5 | |
+|---|---|
+| quiet ms/s, all | 64.90 → 61.98, **−4.51 %** |
+| a model playing / model change / project load | −4.1 % / −4.5 % / −5.4 % |
+| DL4 / MM4 / FM4 | −4.6 % / −4.1 % / −4.8 % |
+| quiet cycles, all | 305.4 M → 291.2 M, −4.66 % |
+| instructions | 842.7 M → 823.2 M per s, −2.32 % |
+| worst block, quiet | 1282 → 1177 µs, −8.2 % |
+| load, quiet CPU ms (new / project) | 108.1 → 102.6 / 92.1 → 86.5 |
+
+Twice the share in time that it had in instructions: the table was written to the stack and read back at once.
+Renders the same, clocks included; `fw4test` passes.
+
+Looked at on the harness only, not built into the plugin:
+
+- the 8051's timers adding all cycles of an instruction at once instead of one by one: 13 instructions a frame
+  (0.07 %), dropped.
+- the wait test inline in `stepDsp` instead of a call per turn, and the two turns a frame where the peripherals are
+  due right after the audio interrupt called directly as in 5: DL4 +0.3 %, MM4 −0.3 %, FM4 −1.2 % instructions,
+  dropped.
+
