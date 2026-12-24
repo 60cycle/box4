@@ -287,6 +287,7 @@ namespace dl4
 			if (rose & P3_RESET_DSP)
 			{
 				// DSP reset: back into the boot ROM, which loads the next program from SHI
+				++m_hreqEvents;
 				m_dspRunning = false;
 				m_bootIndex = 0;
 				m_bootWords.clear();
@@ -397,6 +398,7 @@ namespace dl4
 	void Machine::dspWordReceived(const uint32_t _w)
 	{
 		++m_wordsToDsp;
+		++m_hreqEvents;
 		static const bool trace = std::getenv("PEDAL_TRACE") != nullptr;
 		if (trace && m_wordsToDsp > 1064)
 			std::fprintf(stderr, "[%8.4fs] %s word %06x  (mcu pc %04x)\n", static_cast<double>(m_mcu->cycles()) / 1e6, m_dspRunning ? "dsp" : "boot", _w, m_mcu->pc());
@@ -462,8 +464,19 @@ namespace dl4
 		if (m_inSync || m_dsp->getProcessingMode() != dsp56k::DSP::LongInterrupt)
 			return;
 		m_inSync = true;
-		while (m_dspRunning && m_mcuBudget > -g_mcuLead && !hreqHigh())
+		// The line the 8051 waits for can only change here when a word of its own arrives at the DSP or when it resets
+		// the DSP: the DSP itself stands still. The SHI is asked again after one of those, not after every instruction
+		auto events = m_hreqEvents;
+		bool high = hreqHigh();
+		while (m_dspRunning && m_mcuBudget > -g_mcuLead && !high)
+		{
 			m_mcuBudget -= g_dspPerMcuCycle * m_mcu->step();
+			if (m_hreqEvents != events)
+			{
+				events = m_hreqEvents;
+				high = hreqHigh();
+			}
+		}
 		m_inSync = false;
 	}
 

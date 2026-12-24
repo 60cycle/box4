@@ -154,6 +154,7 @@ namespace dl4
 		uint32_t m_dspShiftIn = 0, m_dspShiftOut = 0;
 		bool m_dspMiso = true;
 		uint64_t m_wordsToDsp = 0;
+		uint64_t m_hreqEvents = 0;		// words to the DSP and resets of it: what the 8051 can do to its HREQ line
 
 		// ADC
 		std::array<uint8_t, AdcChannels> m_adc{};

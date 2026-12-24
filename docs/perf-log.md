@@ -428,3 +428,48 @@ The worst block in µs went opposite ways in the two sessions while its cycles a
 less steadily than the noise floor of 1 % says, which was measured on a block of 5 ms. From here on the worst
 block is read in cycles first.
 
+Profile after 11 (shares of the audio thread, from the profile after 10 with the 8051 lower): the DSP's code 28 %,
+the loop around the DSP 21.5 %, peripherals and interrupts 15.7 %, the 8051 under 12 %, trampoline 6.4 %, coupling
+of the 8051 4.5 %, JIT mode checks 3.7 %, the plugin 3.3 %.
+
+Looked at on the harness only: asking the DSP's five peripheral devices only when the first of them is due, instead
+of on each of the ten peripheral runs a frame (the pedal's own callback asks for those, every 200 instructions).
+A rough version that trusts the delay each device returned: 2.7 to 4.3 % fewer instructions, audio and clocks the
+same on the three pedals. Not made: that delay is not what a device would return later in every case (the DAX after
+a frame returns a full period where its next frame is due earlier), so an exact version has to know of each of the
+five devices until when it does nothing, a patch across five files of the emulator for 2 to 3 %. Left as the next
+candidate of that size.
+
+What the heaviest audio blocks are made of, measured with a scratch tool that changes models back to back:
+
+- most of a model change's heavy blocks (450 to 600 µs, one or more per change) are the 8051 running ahead of the
+  DSP inside a command (`runMcuAhead`): 35 000 to 54 000 of its instructions in one block, 50 to 83 % of the
+  block's time;
+- the heaviest of all are the blocks in which the JIT builds a model's code again, and of those the ones in which
+  the DSP enters a mode it has not been in: 225 to 235 page faults in one block, at about 3.5 µs each in the
+  kernel. `perf record -e page-faults` puts 91 % of the faults of model changes in the two tables each JIT mode
+  gets (attempt 13).
+
+### 12. The 8051 running ahead asks for its HREQ line only after a word: kept, for the heavy blocks
+
+While the 8051 runs ahead of the DSP, `runMcuAhead` asked the DSP's host port for the HREQ line after every 8051
+instruction: a call into the emulator, and from there one through a `std::function` back into the pedal. The line
+can only change there when a word of the 8051 itself arrives at the DSP or when it resets the DSP, since the DSP
+stands still meanwhile. Now it is asked again only after one of those. Expected: nothing on average (the 8051 runs
+ahead only inside commands), 15 % in the blocks where it does.
+
+| against 11 | first session | second session |
+|---|---|---|
+| quiet ms/s, all | 53.66 → 53.54, −0.23 % | 53.6 → 53.8, +0.41 % |
+| quiet cycles, all | +0.02 % | −0.07 % |
+| worst block, quiet, in cycles | 3800 k → 3489 k, **−8.2 %** | 3875 k → 3562 k, **−8.1 %** |
+| worst block, quiet, in µs | 1152 → 1157, +0.4 % | 1147 → 1178, +2.7 % |
+| worst block of the presets | 783 → 742 µs, −5.3 % | 788 → 718 µs, −9.0 % |
+| worst block while a model plays | 163 → 148 µs, −9.0 % | 168 → 148 µs, −12.3 % |
+| block p99.9 | 248 → 235 µs, −5.2 % | 246.2 → 245.6 µs, −0.3 % |
+
+No gain on average, as expected, and none in the one worst block in µs: that one is a JIT block, a third of it
+kernel time (the cycle counter counts user mode only, which is why its cycles fell and its time did not). Kept for
+the heavy blocks it does reach, which both sessions show: those of presets and of a playing model 5 to 12 % down.
+Renders the same, clocks included; `fw4test` passes.
+
