@@ -83,6 +83,9 @@ namespace mcs51
 		void subb(uint8_t _v);
 		void jumpRel(int8_t _rel) { m_pc = static_cast<uint16_t>(m_pc + _rel); }
 
+		uint8_t& indirect(int _i) { return m_iram[reg(_i)]; }
+		uint16_t ajmpTarget(uint8_t _op, uint8_t _lo) const { return static_cast<uint16_t>((m_pc & 0xf800) | ((_op & 0xe0) << 3) | _lo); }
+
 		// TCON, TMOD, TL0, TL1, TH0, TH1: what the timers count in and what they count by
 		static bool timerSfr(uint8_t _a) { return _a >= TCON && _a <= TH1; }
 		void timersSync();

@@ -403,3 +403,28 @@ Four bugs planted in the new core to test the test were each found within 18 000
 
 Renders the same, clocks included; `fw4test` passes.
 
+### 11. The 8051's step without closures and with one jump table: kept, a small gain
+
+`Cpu::step()` wrote the closures of three lambdas to the stack before every instruction, which also gave it a stack
+protector, and the opcodes that name a register (a third of what the firmware runs) went through a second switch.
+The lambdas are member functions now and every opcode has its own case in one switch. Expected from the harness:
+2 % fewer instructions, 2.4 % fewer cycles.
+
+| against 10 | first session | second session |
+|---|---|---|
+| quiet ms/s, all | 55.22 → 54.72, −0.91 % | 54.79 → 54.22, −1.05 % |
+| DL4 / MM4 / FM4 | −1.6 % / −0.3 % / −0.8 % | −1.0 % / −1.5 % / −0.7 % |
+| quiet cycles, all | 258.9 M → 257.4 M, −0.57 % | 259.9 M → 257.7 M, −0.84 % |
+| instructions | 750.8 M → 735.6 M per s, −2.02 % | the same |
+| worst block, quiet, in µs | 1196 → 1135, −5.1 % | 1170 → 1219, +4.2 % |
+| worst block, quiet, in cycles | −2.2 % | −1.9 % |
+
+Half of what the harness promised: its build has no link-time optimisation, which had done part of this already.
+Run twice because the first result was close to the noise floor; both sessions are above it. Renders the same,
+clocks included; `fw4test` passes; the side-by-side run against the old core (60 million steps) was made with this
+code.
+
+The worst block in µs went opposite ways in the two sessions while its cycles agree: one block of 1.2 ms is timed
+less steadily than the noise floor of 1 % says, which was measured on a block of 5 ms. From here on the worst
+block is read in cycles first.
+
