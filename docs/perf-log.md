@@ -6,10 +6,23 @@ taken on the audio thread and memory in all, load time, binary size.
 
 ## Method
 
-- **Correctness**: `fw4test ~/.config/Box4/roms` passes (exit 0), and every hash in `plugin/test/renders.sha256`
-  stays as it is. `tools/bench.py render` compares the 10 fixed renders, and every benchmark run compares the 6
-  hashes of what it played. The reference was written from the unchanged tree; three runs of it gave the same
-  hashes, at different processors.
+- **Correctness**: `fw4test ~/.config/Box4/roms` passes (exit 0, 65 checks), and the lines of
+  `plugin/test/renders.sha256` stay as they are: `tools/bench.py render` compares the 13 lines of the fixed renders
+  (the three pedals on their own with what they play, show and keep, and four renders through the plugin at other
+  rates and block sizes), and every benchmark run compares the 6 hashes of what it played. The reference was
+  written from the unchanged tree; three runs of it gave the same hashes, at different processors. Three of the 13
+  lines (`-clocks`) are the instruction counts the emulation stopped at, apart from what is heard and shown since
+  attempt 1 moved one of them (see there): they are compared and reported, and each build's full output was also
+  compared with the build before it, clocks included.
+- **Beside the benchmark** (scratch tools, not in the repository): a harness around `dl4::Machine` alone that reads
+  the instruction counter around each part of the loop, for exact counts per audio frame; a tool that changes
+  models back to back and prints the time, cycles and page faults of the heaviest blocks; for the rewrites of the
+  8051 core (10 and 11) a fuzzer that runs the old and the new core side by side on random code and pins and
+  compares the cycle count, the PC, the registers, both RAMs and the pins after each instruction (60 million
+  instructions, all 256 opcodes, every timer mode). They found things and told how large a change could be; no change was kept on them.
+- **Profiles** (`perf record`, cycles, user mode): samples pile up on the instruction after a return from generated
+  code and on loads that follow stores, so shares of single functions are rough. Counts came from the harness and
+  decisions from the benchmark.
 - **Benchmark**: `tools/bench.py ab OLD NEW -n 7 --cpu 6`: 7 runs of each build by turns, each run 114 s of audio
   through `Fw4Processor::processBlock` at 48 kHz in blocks of 64 (three units, 16 models each, knobs, presets,
   pedal, unit change, then 15 project loads). A build is the folder `plugin/build-perf/bench`, copied to
@@ -50,6 +63,18 @@ Floors used, from the largest differences seen with the guard, rounded up:
 
 A change is kept when the metric it aims at gains more than its floor and no metric of a higher priority loses
 more than its floor. Anything else is reverted.
+
+Learned on the way, and applied from the attempt named:
+
+- time and cycles are read together, and a comparison is run again when they disagree or the result is near the
+  floor (from 7);
+- the time to `dlopen` a library is only compared by turns, 41 times each: single sessions gave 1.7 to 3.0 ms for
+  the same file (from 9);
+- the worst block is read in cycles as well as in µs: its time contains the kernel's (page faults), its cycles do
+  not (from 11);
+- **where the linker puts the code moves the time by up to 2 %** at the same instruction count, which the floors
+  above do not contain, since they come from one build run twice. A change in time without a change in
+  instructions is not counted as the change's (from 14, see there and 16).
 
 ## Baseline (unchanged build, guard on cpu 14, benchmark on cpu 6)
 
@@ -650,3 +675,102 @@ more than one placement.
 Renders the same, clocks included; `fw4test` passes; `fw4host` (the project's host test, off-screen under Xvfb
 and with a scratch home) scans the new VST3, runs it for 3 s, opens its editor at 921x513 and unloads it.
 
+Looked at for the report only, on the harness (the pedal alone), because it changes what is heard: the 8051 is
+brought up to the DSP's time every 200 DSP instructions (`g_execPeriod`), ten times a frame, and with it all the
+DSP's peripherals. Every 400 instructions: 8.3 % fewer cycles while a model plays (6.9 to 9.4 % fewer
+instructions). Once per audio slot, every 1066: 13.5 % fewer cycles. In both the samples differ (the hash of the
+audio, not only the clocks): the 8051's words reach the DSP at other instants. Not made.
+
+## Result
+
+The unchanged build against the final one (commit 18b9228), 7 runs each by turns in one session, guard on cpu 14,
+benchmark on cpu 6:
+
+| | unchanged | final | |
+|---|---|---|---|
+| **CPU ms per second of audio**, quiet | 98.31 | 52.53 | **−46.6 %** |
+| the same, median of the runs | 101.76 | 54.11 | −46.8 % |
+| cycles per second of audio | 478.8 M | 255.0 M | −46.8 % |
+| instructions per second of audio | 1166.7 M | 734.7 M | −37.0 % |
+| while a model plays | 100.71 | 52.07 | −48.3 % |
+| DL4 / MM4 / FM4 | 109.4 / 111.4 / 74.1 | 55.9 / 50.0 / 51.6 | −48.9 / −55.1 / −30.3 % |
+| **worst block** (64 samples at 48 kHz, 1333 µs long), quiet | 5099 µs | 862 µs | **−83.1 %** |
+| worst block while a model plays | 626 µs | 164 µs | −73.7 % |
+| worst block at a preset switch | 2598 µs | 728 µs | −72.0 % |
+| worst block right after a project load | 222 µs | 230 µs | +3.5 % |
+| block time, 99.9th percentile | 407 µs | 233 µs | −42.7 % |
+| **allocations** per second of audio, all on the audio thread | 1692.8 | 100.9 | −94.0 % |
+| the same while a model plays | 1471.7 | 0.65 | −99.96 % |
+| bytes allocated per second of audio | 2508.5 KiB | 657.2 KiB | −73.8 % |
+| **resident memory** with one pedal | 64 192 KiB | 22 612 KiB | **−64.8 %** |
+| heap of one pedal | 45 734 KiB | 4 509 KiB | −90.1 % |
+| peak resident memory (two pedals crossfading) | 116 428 KiB | 32 512 KiB | −72.1 % |
+| **load**: CPU from a new instance to sound, quiet | 129.9 ms | 74.2 ms | **−42.9 %** |
+| CPU of a project load, quiet | 114.6 ms | 71.6 ms | −37.6 % |
+| CPU of a unit change, quiet | 131.3 ms | 70.0 ms | −46.7 % |
+| `dlopen` of the benchmark's library, 41 times by turns | 2.30 ms | 2.44 ms | the same (quartiles overlap) |
+| **VST3** `Box4.so` | 8 962 248 B | 5 032 616 B | **−43.8 %** |
+| Standalone `Box4` | 8 985 576 B | 5 333 304 B | −40.6 % |
+
+What is heard is the same to the bit: the 13 lines of the fixed renders and the 6 hashes of every benchmark run,
+except the DL4's `-clocks` line (the instruction count its emulation stops at, see attempt 1). `fw4test` passes
+with 65 checks. The one number that did not gain is the worst block right after a project load.
+
+Within the 46.6 %, about 1 % either way is where the linker happened to put the code of the two builds (14, 16).
+
+### Kept, in the order of the commits
+
+| | change | what it was kept on (previous build against it) |
+|---|---|---|
+| 1+2 | JIT: no volatile program memory, no optimizer | CPU −20.7 %, worst block 5134 → 1528 µs |
+| 4 | hidden symbols for the pedal and the emulator | CPU −17.2 % (76.49 → 63.31), worst block −17.0 %, VST3 −3.2 % |
+| 5 | peripherals called directly while the DSP waits | CPU −1.5 %, instructions −3.1 % |
+| 6 | 8051: interrupt test ends early | CPU −4.5 %, worst block −8.2 % |
+| 7 | frame queues that keep their memory | allocations 1566.6 → 100.5 per s (a model playing: 1465.5 → 0.65) |
+| 8 | JIT remembers the modes of the last register sets | CPU −2.3 % (60.17 → 58.80), instructions −1.9 % |
+| 9 | pedal and emulator optimised at link time | CPU −4.9 % (58.87 → 55.96), instructions −4.2 %, VST3 −5.4 %, load −4 % |
+| 10 | 8051: timers counted when something looks | CPU −3.7 % (58.34 → 56.20), instructions −3.0 % |
+| 11 | 8051: step without closures, one jump table | CPU −0.9 and −1.05 %, instructions −2.0 % |
+| 12 | 8051 running ahead asks for HREQ after a word only | heavy blocks −5 to −12 %, average the same |
+| 14 | ESAI without its unused rings of frames | memory of a pedal 64.1 → 22.8 MB, load −10.8 to −15.9 % |
+| 13 | JIT's tables per mode in blocks of 64 KB | worst block −23.4 and −27.1 % (1142 → 875 µs) |
+| 15 | Linux binaries without local symbols | VST3 −18.0 %, Standalone −18.6 % |
+| 16 | JUCE's drawing and widgets built for size (Linux) | VST3 −25.2 %, Standalone −23.8 % |
+
+### Not kept
+
+| | change | numbers | why |
+|---|---|---|---|
+| 1 alone | no volatile program memory, optimizer still on | CPU −21.2 %, worst block +21.7 % | both first priority; kept only with 2 |
+| 3 | `fastForward` without the 16-byte load | time −0.09 %, cycles +0.98 % | no gain |
+| 8, first form | mode cache compared with `memcmp` | instructions −2.3 %, time +0.8 % | slower; replaced by the form that was kept |
+| harness | 8051 timers adding all cycles at once | 0.07 % | below any floor (superseded by 10) |
+| harness | the loop's wait test inlined by hand | instructions +0.3 / −0.3 / −1.2 % (DL4 / MM4 / FM4) | no gain on two of the three |
+| harness | the 8051's interrupt table as constant data, alone | cycles +0.7 %, same instructions | noise (became part of 11) |
+| harness | peripherals' devices only when due | instructions −2.7 to −4.3 % | not exact: the ESAI clock's delay depends on when it was last called |
+
+### Reported, not made
+
+- **The 8051 synced less often**: −8.3 % cycles at every 400 DSP instructions, −13.5 % at every 1066, on the
+  harness. The samples differ. This is the large gain that changes the audio.
+- **The emulator's `mlock`**: with the usual limit of 8 MB it locks and populates exactly one area, 8 MB and 5 ms
+  per pedal (resident memory of a pedal 22.6 → 14.4 MB and load −6 to −7 % with the limit at 0). It is the
+  emulator's own safety measure and works in full where the limit is raised, which could not be measured here.
+- **Profile-guided optimisation** would place the hot code on purpose (worth up to 2 % by 14 and 16, probably
+  more through its other effects), but it needs a run with firmware during the build, which the project's
+  workflows cannot have.
+- Windows and macOS were not built. 4 and 9 change how the pedal and the emulator are compiled on every platform
+  (hidden visibility is ignored by MSVC; link-time optimisation is asked for through CMake where the compiler
+  supports it); 15 and 16 are for Linux only; 13 has no effect on macOS.
+
+### What still dominates
+
+A second of audio now costs 52.5 ms of this processor. The audio thread, by `perf` (rough per function, see
+Method): the DSP's generated code 26 %, the loop around it that tests for the DSP's two waits and calls it block
+by block 25 %, the DSP's peripherals and interrupts 16 % (ten runs a frame, because the 8051 is synced that
+often), the 8051 10 %, the way into and out of generated code 6 %, the JIT's mode check and run wrappers 4.5 %,
+the coupling to the 8051 4.4 %, the plugin's own resampling and `processBlock` 3 %.
+
+The worst block (862 µs) is the one in which a model change makes the JIT build a model's code again: the JIT and
+asmjit, in user time. A start of a pedal (74 ms) is 1.5 s of the pedal's own time, emulated at the speed above.
+Of a pedal's 15.7 MB beyond the process, 8 MB are the one locked area, 4.5 MB heap.
