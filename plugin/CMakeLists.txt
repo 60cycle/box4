@@ -38,6 +38,14 @@ set_target_properties(fw4core dsp56kEmu dsp56kBase asmjit PROPERTIES
 	CXX_VISIBILITY_PRESET hidden
 	VISIBILITY_INLINES_HIDDEN ON)
 
+# The plugin's own code is optimised at link time (juce_recommended_lto_flags below), these libraries were not: nothing
+# of the emulator could be inlined into the pedal's loop around it, or the other way round
+include(CheckIPOSupported)
+check_ipo_supported(RESULT FW4_IPO OUTPUT FW4_IPO_OUTPUT)
+if(FW4_IPO)
+	set_target_properties(fw4core dsp56kEmu dsp56kBase asmjit PROPERTIES INTERPROCEDURAL_OPTIMIZATION_RELEASE ON)
+endif()
+
 juce_add_plugin(FW4
 	COMPANY_NAME "60 Cycle"
 	PLUGIN_MANUFACTURER_CODE Fw4x

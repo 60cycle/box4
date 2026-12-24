@@ -337,3 +337,36 @@ packed into two 64-bit keys.
 Renders the same, clocks included; `fw4test` passes. The patch file was written again from the checkout and applies
 to a clean dsp56300 at 5694221.
 
+Profile after 8 (shares of the audio thread): the DSP's code 27.3 %, the loop around the DSP 23.6 %, peripherals and
+interrupts 17.5 %, the 8051 11.7 %, trampoline 5.1 %, coupling of the 8051 4.2 %, JIT mode checks 3.0 %, the plugin
+2.7 %. Counted on the harness, per frame of an FM4 model (15 600 instructions): generated code with the way in and
+out 7 600 in 36 entries, peripherals at the wait 2 800 in 10 runs, the 8051 2 100 (15.7 instructions of 133, where
+the simplest opcode takes 100), the wait test 1 500, the loop itself 1 400. No part stands out any more.
+
+### 9. The pedal and the emulator optimised at link time: kept
+
+The plugin's own code and JUCE are built with `-flto` (JUCE's recommended flags), the four static libraries of the
+pedal and the emulator (`fw4core`, `dsp56kEmu`, `dsp56kBase`, `asmjit`) were not, so nothing of the emulator could
+be inlined into the pedal's loop, nor the pedal's callbacks into the emulator. Expected: 1 to 3 % in time, and a
+smaller binary.
+
+| against 8 | |
+|---|---|
+| quiet ms/s, all | 58.87 → 55.96, **−4.95 %** |
+| a model playing / model change / project load | −5.1 % / −5.4 % / −3.8 % |
+| DL4 / MM4 / FM4 | −4.7 % / −5.0 % / −5.2 % |
+| quiet cycles, all | 280.9 M → 272.9 M, −2.84 % |
+| instructions | 807.6 M → 773.6 M per s, −4.21 % |
+| worst block, quiet | 1195 → 1133 µs, −5.2 % |
+| worst block while a model plays / after a project load | 185 → 168 µs / 234 → 205 µs |
+| load, quiet CPU ms (new / project) | 97.3 → 93.6 / 81.5 → 78.0 |
+| VST3 `Box4.so` | 8 672 416 → 8 204 160 bytes (stripped 7 103 168 → 6 720 040) |
+| Standalone `Box4` | 9 070 240 → 8 603 472 bytes (stripped 7 375 056 → 6 992 088) |
+| dlopen of the benchmark's library, by turns, 41 times each | 2.81 → 2.78 ms (median), no change |
+
+Renders the same, clocks included; `fw4test` passes, VST3 and Standalone build. Only the Linux build could be made
+here: on Windows and macOS the same property turns on `/GL` + `/LTCG` and `-flto`, behind `check_ipo_supported`.
+
+The dlopen time that `bench.py sizes` prints is wall time of single runs and differs between sessions by more than
+between builds (1.7 ms one day, 3.0 ms another, for the same library): from here on it is compared by turns too.
+
