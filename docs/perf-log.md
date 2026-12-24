@@ -545,3 +545,27 @@ exactly one fits, the first 8 MB of X memory. It is populated when a pedal is ma
 (5 ms in the call under `strace`), every other area fails with ENOMEM. Locking is the emulator's own decision and
 works in full where the limit is raised, so it stays.
 
+### 13 again, on top of 14: kept, for the worst block
+
+The same change as in 13, measured against 14, where a load no longer depends on where malloc puts 42 MB:
+
+| against 14 | first session | second session |
+|---|---|---|
+| worst block, quiet | 1142 → 875 µs, **−23.4 %** | 1192 → 870 µs, **−27.1 %** |
+| quiet ms/s, all | 54.39 → 54.21, −0.34 % | 54.38 → 54.08, −0.54 % |
+| quiet cycles, all | −0.02 % | +0.06 % |
+| instructions | the same | the same |
+| worst block of the presets | 724 → 737 µs, +1.8 % | 749 → 743 µs, −0.9 % |
+| CPU from a new instance to sound, quiet | 76.83 → 76.40 ms, −0.6 % | 77.40 → 76.51 ms, −1.2 % |
+| CPU of a unit change, quiet | 73.32 → 72.84 ms, −0.7 % | 74.18 → 72.47 ms, −2.3 % |
+| CPU of a project load, quiet | 74.80 → 73.70 ms, −1.5 % | 74.45 → 74.21 ms, −0.3 % |
+| peak resident memory | 33 712 → 32 472 KiB, −3.7 % | 33 672 → 32 508 KiB, −3.5 % |
+| allocations per s of audio | 100.46 → 100.88 | the same |
+
+The worst block of the benchmark is the one in which a model change takes the DSP into a new mode, and it loses
+a quarter. The worst block in cycles does not move (+1.5 % and −0.3 %): the time was the kernel's, for the page
+faults. The load times of 13's first measurement are gone with the rings. 0.4 more allocations per second: the
+tables keep a list of their blocks, and there are three times as many. On macOS the emulator does not map these
+tables in blocks at all, so nothing changes there. Renders the same, clocks included; `fw4test` passes; the patch
+file applies to a clean dsp56300.
+

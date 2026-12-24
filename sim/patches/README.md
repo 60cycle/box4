@@ -18,5 +18,8 @@ Apply with `git -C third_party/dsp56300 apply ../../sim/patches/dsp56300-dl4.pat
    dsp56kBase/ringbuffer.h): with `false` the ESAI is made without its two rings of audio frames. They are 42 MB,
    filled with zeros when the peripherals are made, and a host that sets the ESAI's two frame callbacks itself, as
    the pedal does, never uses them. The default keeps them.
+6. `JitBlockChain` (jitblockchain.cpp): the two tables that each JIT mode keeps over program memory are mapped in
+   blocks of 64 KB instead of 16384 entries (128 KB and 256 KB). A block is filled when it is first used, on the
+   thread that runs the DSP: with the large blocks a new mode cost some 225 page faults in one audio block.
 
 Anything distributed with these changes is GPLv3 and must ship this source.

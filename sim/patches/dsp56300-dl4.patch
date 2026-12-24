@@ -190,6 +190,39 @@ index 5dc2773..952887b 100644
  		std::vector<TJitFunc> m_jitFuncs;
  		std::set<TWord> m_volatileP;
  		std::map<TWord, TWord> m_loops;
+diff --git a/source/dsp56kEmu/jitblockchain.cpp b/source/dsp56kEmu/jitblockchain.cpp
+index fe8e2a0..4d14ed9 100644
+--- a/source/dsp56kEmu/jitblockchain.cpp
++++ b/source/dsp56kEmu/jitblockchain.cpp
+@@ -26,14 +26,26 @@ namespace dsp56k
+ 		const auto& mem = _jit.dsp().memory();
+ 		const auto pSize = mem.sizeP();
+ 
+-		m_jitFuncs.init(pSize, &funcCreate);
++		/*	A block of these two tables is filled when it is first used, and the block that stands for all unused ones
++			when the chain is made. A chain is made when the DSP enters a mode for the first time, on the thread that
++			runs the DSP, in the middle of the audio. With the default of 16384 entries per block that was 128 KB and
++			256 KB to fill, three or four times per new mode: some 225 page faults, most of a millisecond. A program
++			is a few thousand words, so smaller blocks leave most of that out. 64 KB is the smallest block that every
++			system maps (the allocation granularity of Windows).
++		*/
++		constexpr size_t blockBytes = 64 * 1024;
++
++		static_assert(blockBytes % sizeof(TJitFunc) == 0 && ((blockBytes / sizeof(TJitFunc)) & (blockBytes / sizeof(TJitFunc) - 1)) == 0, "entries per block must be a power of two");
++		static_assert(blockBytes % sizeof(JitCacheEntry) == 0 && ((blockBytes / sizeof(JitCacheEntry)) & (blockBytes / sizeof(JitCacheEntry) - 1)) == 0, "entries per block must be a power of two");
++
++		m_jitFuncs.init(pSize, &funcCreate, blockBytes / sizeof(TJitFunc));
+ 		m_jitFuncs.setResizedCallback([this]() { onFuncsResized(); });
+ 
+ 		m_jitCache.init(pSize, [](JitCacheEntry* _ptr, size_t _count)
+ 		{
+ 			for (size_t i = 0; i < _count; ++i)
+ 				new (&_ptr[i]) JitCacheEntry();
+-		});
++		}, blockBytes / sizeof(JitCacheEntry));
+ 
+ 		if(_usedFuncSize)
+ 			ensureFuncSize(_usedFuncSize);
 diff --git a/source/dsp56kEmu/peripherals.cpp b/source/dsp56kEmu/peripherals.cpp
 index 68e8e2a..3436d65 100644
 --- a/source/dsp56kEmu/peripherals.cpp
