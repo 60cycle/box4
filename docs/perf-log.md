@@ -272,3 +272,34 @@ Looked at on the harness only, not built into the plugin:
   due right after the audio interrupt called directly as in 5: DL4 +0.3 %, MM4 −0.3 %, FM4 −1.2 % instructions,
   dropped.
 
+Profile after 6 (shares of the audio thread): the loop around the DSP 27.1 %, the DSP's code 22.0 %, peripherals
+and interrupts 15.9 % (spread over twenty functions, none above 2.2 %), the 8051 11.3 %, trampoline 5.5 %, JIT mode
+checks 5.2 %, coupling of the 8051 4.7 %, the plugin 3.1 %.
+
+### 7. Frame queues that keep their memory: kept, for the allocations
+
+The frames between `process()` and the DSP's audio port went through two `std::deque`, each of which takes a block
+of memory and gives one back every 64 frames: two allocations per audio block, on the audio thread. A queue over a
+vector that only grows does the same (it is one or two frames deep). Expected: no allocation while a model plays,
+no change in time.
+
+| against 6 | first session | second session |
+|---|---|---|
+| allocations per s of audio, all | 1566.6 → 100.5, **−93.6 %** | the same |
+| while a model plays | 1465.5 → 0.65 | the same |
+| 0.5 s after a model change / presets / after a project load | 391 / 204 / 25 per s (the JIT building blocks) | |
+| allocated bytes per s of audio | 1390 → 657 KiB, −52.7 % | the same |
+| quiet ms/s, all | 59.78 → 60.16, +0.63 % | 61.85 → 60.77, −1.75 % |
+| quiet cycles, all | 290.4 M → 287.4 M, −1.04 % | 291.7 M → 287.4 M, −1.45 % |
+| median of runs ms/s | −1.50 % | −1.53 % |
+| instructions | 823.16 M → 823.18 M | the same |
+| worst block, quiet | +1.2 % | −0.6 % |
+
+Renders the same, clocks included; `fw4test` passes. Kept on the allocations. The time did not get worse: the first
+session said +0.63 % in time and −1.04 % in cycles for the same instructions, so it was run again.
+
+That first session also showed that the quiet time is less steady than the two sessions of the noise floor made it
+look: it takes each block's fastest run, and a run at a moment when the clock rate is higher wins. The cycle count
+does not move with the clock rate. From here on a change is judged on quiet time and quiet cycles together, and the
+comparison is repeated when the two disagree.
+
