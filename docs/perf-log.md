@@ -91,7 +91,7 @@ Learned on the way, and applied from the attempt named:
 | instructions per s of audio | 1166.7 M |
 | worst block, quiet | 5.15 to 5.19 ms (a block is 1.33 ms of audio); 3.95 to 4.05 ms without the guard |
 | allocations on the audio thread | 1692.7 per s of audio (1471.7 while a model plays), 2508.5 KiB per s |
-| memory | 64.5 MB RSS with one unit, 45.7 MB of it heap; 116.7 MB peak in the run |
+| memory | 64 540 KiB RSS with one unit, 45 734 KiB of it heap; 116 708 KiB peak in the run |
 | new instance to sound | 131 ms CPU (quiet 125 to 129) |
 | project load to sound | 116 to 122 ms CPU (quiet 111 to 114) |
 | VST3 `Box4.so` | 8 962 248 bytes, 7 395 744 stripped; `dlopen` 2.3 ms |
@@ -157,7 +157,8 @@ against new showed why: every chunk of 64 frames has the same samples, LEDs, set
 EEPROM, but the DSP's instruction count at the end of a chunk is up to 101 higher and the 8051's cycle count 1
 (for a moment up to 392, while a command is sent). Blocks end elsewhere, so the peripherals, which run between
 blocks, run some instructions later. The clocks were taken out of the state hash into lines of their own
-(commit 55a1abf, reference written again from the unchanged code).
+(the commit "keep the emulator's clocks apart from what the pedal shows", reference written again from the
+unchanged code).
 
 The average gains a fifth, the worst block loses a fifth: with tracking on, later loads of a model were built from
 cached single instruction blocks, with it off the whole routine is compiled again every time (a DL4 model that
@@ -565,8 +566,8 @@ The noise floor of 0.5 % was found by running one build twice and does not conta
 Kept: its gains in memory and load time are far above their floors, and the 1 % is not the change's. Renders the
 same, clocks included; `fw4test` passes; the patch file applies to a clean dsp56300.
 
-Seen on the way, not changed: the emulator locks its memory areas with `mlock`, and with the usual limit of 8 MB
-exactly one fits, the first 8 MB of X memory. It is populated when a pedal is made while nothing else is locked
+Seen on the way, not changed: the emulator locks its memory areas with `mlock`, and with the usual limit of 8 MiB
+exactly one fits, the first 8 MiB of X memory. It is populated when a pedal is made while nothing else is locked
 (5 ms in the call under `strace`), every other area fails with ENOMEM. Locking is the emulator's own decision and
 works in full where the limit is raised, so it stays.
 
@@ -595,9 +596,9 @@ tables in blocks at all, so nothing changes there. Renders the same, clocks incl
 file applies to a clean dsp56300.
 
 Looked at without a change, after 13 and 14: what the emulator's `mlock` costs on a default system. One binary, the
-limit for locked memory at 8 MB (the default here) against 0 (`ulimit -l 0`, no lock succeeds), 5 runs each:
+limit for locked memory at 8 MiB (the default here) against 0 (`ulimit -l 0`, no lock succeeds), 5 runs each:
 
-| | limit 8 MB | limit 0 |
+| | limit 8 MiB | limit 0 |
 |---|---|---|
 | resident memory, one pedal | 22 592 KiB | 14 396 KiB, −36.3 % |
 | peak resident memory | 32 452 KiB | 24 316 KiB, −25.1 % |
@@ -606,7 +607,7 @@ limit for locked memory at 8 MB (the default here) against 0 (`ulimit -l 0`, no 
 | quiet ms/s, all | 54.84 | 54.64, −0.36 % (cycles +0.06 %) |
 | worst block, quiet | 900 µs | 897 µs |
 
-The one area that fits the limit, the first 8 MB of X memory, is populated in full when a pedal is made: 8 MB and
+The one area that fits the limit, the first 8 MiB of X memory, is populated in full when a pedal is made: 8 MiB and
 5 ms a pedal, and nothing gained that the benchmark sees, since all other areas run unlocked anyway. Not changed:
 locking is the emulator's decision, it works in full where the limit is raised (and on macOS, where there is
 none by default), and what it is worth there cannot be measured here. Reported instead.
@@ -683,7 +684,7 @@ audio, not only the clocks): the 8051's words reach the DSP at other instants. N
 
 ## Result
 
-The unchanged build against the final one (commit 18b9228), 7 runs each by turns in one session, guard on cpu 14,
+The unchanged build against the final one (the code after 16), 7 runs each by turns in one session, guard on cpu 14,
 benchmark on cpu 6:
 
 | | unchanged | final | |
@@ -732,7 +733,7 @@ Within the 46.6 %, about 1 % either way is where the linker happened to put the 
 | 10 | 8051: timers counted when something looks | CPU −3.7 % (58.34 → 56.20), instructions −3.0 % |
 | 11 | 8051: step without closures, one jump table | CPU −0.9 and −1.05 %, instructions −2.0 % |
 | 12 | 8051 running ahead asks for HREQ after a word only | heavy blocks −5 to −12 %, average the same |
-| 14 | ESAI without its unused rings of frames | memory of a pedal 64.1 → 22.8 MB, load −10.8 to −15.9 % |
+| 14 | ESAI without its unused rings of frames | resident memory with one pedal 64 136 → 22 828 KiB, load −10.8 to −15.9 % |
 | 13 | JIT's tables per mode in blocks of 64 KB | worst block −23.4 and −27.1 % (1142 → 875 µs) |
 | 15 | Linux binaries without local symbols | VST3 −18.0 %, Standalone −18.6 % |
 | 16 | JUCE's drawing and widgets built for size (Linux) | VST3 −25.2 %, Standalone −23.8 % |
@@ -753,9 +754,10 @@ Within the 46.6 %, about 1 % either way is where the linker happened to put the 
 
 - **The 8051 synced less often**: −8.3 % cycles at every 400 DSP instructions, −13.5 % at every 1066, on the
   harness. The samples differ. This is the large gain that changes the audio.
-- **The emulator's `mlock`**: with the usual limit of 8 MB it locks and populates exactly one area, 8 MB and 5 ms
-  per pedal (resident memory of a pedal 22.6 → 14.4 MB and load −6 to −7 % with the limit at 0). It is the
-  emulator's own safety measure and works in full where the limit is raised, which could not be measured here.
+- **The emulator's `mlock`**: with the usual limit of 8 MiB it locks and populates exactly one area, 8 MiB and
+  5 ms per pedal (resident memory with one pedal 22 592 → 14 396 KiB and load −6 to −7 % with the limit at 0). It
+  is the emulator's own safety measure and works in full where the limit is raised, which could not be measured
+  here.
 - **Profile-guided optimisation** would place the hot code on purpose (worth up to 2 % by 14 and 16, probably
   more through its other effects), but it needs a run with firmware during the build, which the project's
   workflows cannot have.
@@ -773,4 +775,5 @@ the coupling to the 8051 4.4 %, the plugin's own resampling and `processBlock` 3
 
 The worst block (862 µs) is the one in which a model change makes the JIT build a model's code again: the JIT and
 asmjit, in user time. A start of a pedal (74 ms) is 1.5 s of the pedal's own time, emulated at the speed above.
-Of a pedal's 15.7 MB beyond the process, 8 MB are the one locked area, 4.5 MB heap.
+Of the 15 544 KiB that a pedal adds to the process (7068 before it, 22 612 with it), 8192 are the one locked area
+and 4509 heap.
