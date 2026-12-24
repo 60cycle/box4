@@ -303,3 +303,37 @@ look: it takes each block's fastest run, and a run at a moment when the clock ra
 does not move with the clock rate. From here on a change is judged on quiet time and quiet cycles together, and the
 comparison is repeated when the two disagree.
 
+Looked at on the harness only: the table of the 8051's interrupt sources as constant data instead of built on the
+stack (after 6 it is built only when a source asks): the same instructions, cycles +0.7 % (noise), dropped.
+
+### 8. The JIT remembers the modes of the last register sets (dsp56300 patch): kept in its second form
+
+`Jit::checkModeChange` works the JIT's mode out from the eight M registers and the SR, 97 instructions, six times a
+frame, and it comes out the same nearly every time. Counted on the harness: two sets of registers cover all calls
+on the three pedals. The last four sets are kept with their mode. Expected: 300 instructions a frame less, 1.5 %.
+
+First form, the eight registers compared with `memcmp`:
+
+| against 7 | |
+|---|---|
+| quiet ms/s, all | 61.64 → 62.14, +0.80 % |
+| quiet cycles, all | 286.3 M → 288.1 M, +0.64 % |
+| instructions | 823.2 M → 804.1 M per s, −2.32 % |
+
+Fewer instructions and more time. The compiler turns the compare into 8-byte loads, each over two registers, and
+the generated code has often just written one of them with a 4-byte store: such a load waits until the store has
+left the store buffer. Reverted to try the second form: each register read on its own, their 16 bits that count
+packed into two 64-bit keys.
+
+| against 7 | |
+|---|---|
+| quiet ms/s, all | 60.17 → 58.80, **−2.27 %** |
+| a model playing / model change / project load | −2.6 % / −2.6 % / −1.2 % |
+| DL4 / MM4 / FM4 | −2.8 % / −2.6 % / −1.4 % |
+| quiet cycles, all | 287.3 M → 282.2 M, −1.77 % |
+| instructions | 823.2 M → 807.6 M per s, −1.89 % |
+| worst block, quiet | 1222 → 1167 µs, −4.5 % |
+
+Renders the same, clocks included; `fw4test` passes. The patch file was written again from the checkout and applies
+to a clean dsp56300 at 5694221.
+

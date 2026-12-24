@@ -10,5 +10,9 @@ Apply with `git -C third_party/dsp56300 apply ../../sim/patches/dsp56300-dl4.pat
    interrupt again. The emulator queues it as an event and would serve it after the word has been taken.
 3. `DmaChannel::setDCR` (dma.cpp): writing the same DCR again with DE set finishes the pending DE-triggered transfer
    and starts the next. The DL4 moves one delay-line word per DCR write inside its audio interrupt.
+4. `Jit::checkModeChange` (jit.cpp/.h): the JIT keeps the last four sets of the registers its mode is made of (the
+   M registers and some bits of the SR) with the mode that came out of them, and works the mode out only for a set
+   it has not seen. The pedals check the mode six times per sample and go between two sets. The registers are read
+   one by one on purpose, see the comment there.
 
 Anything distributed with these changes is GPLv3 and must ship this source.

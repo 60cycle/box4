@@ -28,6 +28,95 @@ index de5b522..a8ff858 100644
  
  		// Re-configuration: drop any previous trigger registration and clear the armed flag
  		// so arm() can re-initialize the working counters with the new DCR settings.
+diff --git a/source/dsp56kEmu/jit.cpp b/source/dsp56kEmu/jit.cpp
+index 4f84aa5..c10ef31 100644
+--- a/source/dsp56kEmu/jit.cpp
++++ b/source/dsp56kEmu/jit.cpp
+@@ -446,9 +446,53 @@ namespace dsp56k
+ 
+ 	void Jit::checkModeChange() noexcept
+ 	{
++		/*	The mode is worked out from the eight M registers and some bits of the SR, a hundred instructions, and this
++			runs after every block that may have changed one of them and at every long interrupt. Firmware goes back and
++			forth between a few sets of these registers (a pedal that sets up a modulo register for its delay lines
++			inside the audio interrupt: two of them). The last sets seen are kept with the mode that came out: the same
++			registers make the same mode.
++
++			Each register is read on its own. Generated code has often just written one of them, and a read that spans
++			two of them (as a memcmp over the eight does) has to wait until those writes have left the store buffer,
++			which costs more than working the mode out.
++		*/
++		const auto& r = dsp().regs();
++		const uint32_t sr = r.sr.toWord() & JitDspMode::SrModeChangeRelevantBits;
++
++		auto low16 = [&r](const size_t _i) { return static_cast<uint64_t>(r.m[_i].toWord() & 0xffff); };
++
++		const uint64_t m0to3 = low16(0) | low16(1) << 16 | low16(2) << 32 | low16(3) << 48;
++		const uint64_t m4to7 = low16(4) | low16(5) << 16 | low16(6) << 32 | low16(7) << 48;
++
+ 		JitDspMode mode;
++		bool known = false;
+ 
+-		mode.initialize(dsp());
++		for(uint32_t i=0; i<m_modeCache.size(); ++i)
++		{
++			const auto index = (m_modeCacheLast + i) % static_cast<uint32_t>(m_modeCache.size());
++			const auto& e = m_modeCache[index];
++
++			if(e.valid && e.sr == sr && e.m0to3 == m0to3 && e.m4to7 == m4to7)
++			{
++				mode = e.mode;
++				m_modeCacheLast = index;
++				known = true;
++				break;
++			}
++		}
++
++		if(!known)
++		{
++			mode.initialize(dsp());
++
++			m_modeCacheLast = m_modeCacheNext++ % static_cast<uint32_t>(m_modeCache.size());
++			auto& e = m_modeCache[m_modeCacheLast];
++			e.m0to3 = m0to3;
++			e.m4to7 = m4to7;
++			e.sr = sr;
++			e.mode = mode;
++			e.valid = true;
++		}
+ 
+ 		if(m_currentChain && m_currentChain->getMode() == mode)
+ 			return;
+diff --git a/source/dsp56kEmu/jit.h b/source/dsp56kEmu/jit.h
+index 5dc2773..952887b 100644
+--- a/source/dsp56kEmu/jit.h
++++ b/source/dsp56kEmu/jit.h
+@@ -1,5 +1,6 @@
+ #pragma once
+ 
++#include <array>
+ #include <memory>
+ 
+ #include "types.h"
+@@ -122,6 +123,18 @@ namespace dsp56k
+ 		std::unordered_map<JitDspMode, std::unique_ptr<JitBlockChain>, DspModeHash> m_chains;
+ 		JitBlockChain* m_currentChain = nullptr;
+ 
++		// the last sets of registers that checkModeChange has seen, each with the mode it makes
++		struct ModeCacheEntry
++		{
++			uint64_t m0to3 = 0, m4to7 = 0;	// the 16 bits of each M register that count
++			uint32_t sr = 0;
++			JitDspMode mode;
++			bool valid = false;
++		};
++		std::array<ModeCacheEntry, 4> m_modeCache{};
++		uint32_t m_modeCacheLast = 0;
++		uint32_t m_modeCacheNext = 0;
++
+ 		std::vector<TJitFunc> m_jitFuncs;
+ 		std::set<TWord> m_volatileP;
+ 		std::map<TWord, TWord> m_loops;
 diff --git a/source/dsp56kEmu/shi.cpp b/source/dsp56kEmu/shi.cpp
 index 8ee763a..2f4987c 100644
 --- a/source/dsp56kEmu/shi.cpp
