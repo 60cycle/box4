@@ -1,5 +1,7 @@
 #include "mcs51.h"
 
+#include <algorithm>
+
 namespace mcs51
 {
 	namespace
@@ -41,6 +43,8 @@ namespace mcs51
 		m_pc = 0;
 		m_inService = -1;
 		m_serviceDepth = 0;
+		m_timerSync = m_cycles;
+		m_timerEvent = ~0ull;
 		for (int p = 0; p < 4; ++p)
 			if (m_latchWritten) m_latchWritten(p, 0xff);
 	}
@@ -63,6 +67,8 @@ namespace mcs51
 			const uint8_t driven = m_drivenPins ? m_drivenPins(port) : 0;
 			return static_cast<uint8_t>((sfr(_a) | driven) & ext);
 		}
+		if (timerSfr(_a))
+			timersSync();
 		return sfr(_a);
 	}
 
@@ -71,6 +77,14 @@ namespace mcs51
 		if (_a < 0x80)
 		{
 			m_iram[_a] = _v;
+			return;
+		}
+		if (timerSfr(_a))
+		{
+			// the timers have counted up to here with what they had, and count on from here with what is written
+			timersSync();
+			sfr(_a) = _v;
+			timersSchedule();
 			return;
 		}
 		sfr(_a) = _v;
@@ -113,35 +127,85 @@ namespace mcs51
 		acc() = static_cast<uint8_t>(r);
 	}
 
-	void Cpu::timers(const int _cycles)
+	/*	The timers count machine cycles. They are not counted after each instruction: the registers stay as they are
+		until an instruction reads or writes one of them, or until the cycle at which a running timer overflows, and are
+		then brought up to the cycle count in one go. Each of these moments sees what counting one by one gives.
+	*/
+	void Cpu::timersSync()
 	{
-		const uint8_t tmod = sfr(TMOD);
-		for (int t = 0; t < 2; ++t)
+		const uint64_t n = m_cycles - m_timerSync;
+		m_timerSync = m_cycles;
+		if (n)
 		{
-			if (!(sfr(TCON) & (t ? 0x40 : 0x10)))	// TR0 / TR1
-				continue;
-			const int mode = (tmod >> (4 * t)) & 3;
-			uint8_t& tl = sfr(t ? TL1 : TL0);
-			uint8_t& th = sfr(t ? TH1 : TH0);
-			const uint8_t tf = t ? 0x80 : 0x20;
-			for (int i = 0; i < _cycles; ++i)
+			const uint8_t tmod = sfr(TMOD);
+			for (int t = 0; t < 2; ++t)
 			{
-				if (mode == 1)
+				if (!(sfr(TCON) & (t ? 0x40 : 0x10)))	// TR0 / TR1
+					continue;
+				uint8_t& tl = sfr(t ? TL1 : TL0);
+				uint8_t& th = sfr(t ? TH1 : TH0);
+				const uint8_t tf = t ? 0x80 : 0x20;
+				switch ((tmod >> (4 * t)) & 3)
 				{
-					if (++tl == 0 && ++th == 0) sfr(TCON) |= tf;
-				}
-				else if (mode == 2)
-				{
-					if (++tl == 0) { tl = th; sfr(TCON) |= tf; }
-				}
-				else if (mode == 0)
-				{
-					// 13 bit: TL counts 0..31
-					tl = static_cast<uint8_t>((tl + 1) & 0x1f);
-					if (tl == 0 && ++th == 0) sfr(TCON) |= tf;
+				case 0:
+					{
+						// 13 bit: TL counts 0..31
+						const uint64_t v = (static_cast<uint64_t>(th) << 5 | (tl & 0x1f)) + n;
+						if (v > 0x1fff) sfr(TCON) |= tf;
+						tl = static_cast<uint8_t>(v & 0x1f);
+						th = static_cast<uint8_t>(v >> 5);
+						break;
+					}
+				case 1:
+					{
+						const uint64_t v = (static_cast<uint64_t>(th) << 8 | tl) + n;
+						if (v > 0xffff) sfr(TCON) |= tf;
+						tl = static_cast<uint8_t>(v);
+						th = static_cast<uint8_t>(v >> 8);
+						break;
+					}
+				case 2:
+					{
+						// 8 bit, TL starts again at TH
+						const uint64_t first = 0x100u - tl;
+						if (n < first)
+						{
+							tl = static_cast<uint8_t>(tl + n);
+						}
+						else
+						{
+							sfr(TCON) |= tf;
+							tl = static_cast<uint8_t>(th + (n - first) % (0x100u - th));
+						}
+						break;
+					}
+				default:
+					break;
 				}
 			}
 		}
+		timersSchedule();
+	}
+
+	void Cpu::timersSchedule()
+	{
+		// from registers that are counted up to m_timerSync
+		const uint8_t tmod = sfr(TMOD), tcon = sfr(TCON);
+		uint64_t counts = ~0ull;
+		for (int t = 0; t < 2; ++t)
+		{
+			if (!(tcon & (t ? 0x40 : 0x10)))
+				continue;
+			const uint32_t tl = sfr(t ? TL1 : TL0), th = sfr(t ? TH1 : TH0);
+			switch ((tmod >> (4 * t)) & 3)
+			{
+			case 0: counts = std::min<uint64_t>(counts, 0x2000u - (th << 5 | (tl & 0x1f))); break;
+			case 1: counts = std::min<uint64_t>(counts, 0x10000u - (th << 8 | tl)); break;
+			case 2: counts = std::min<uint64_t>(counts, 0x100u - tl); break;
+			default: break;
+			}
+		}
+		m_timerEvent = counts == ~0ull ? ~0ull : m_timerSync + counts;
 	}
 
 	bool Cpu::interrupts()
@@ -150,13 +214,19 @@ namespace mcs51
 		if (!(ie & 0x80))
 			return false;
 		const uint8_t tcon = sfr(TCON);
-		struct Src { bool pending; uint8_t enable; uint16_t vector; uint8_t clear; };
-		const Src srcs[] =
+		// Nothing asks (IE0, TF0, IE1, TF1), which is the case before nearly every instruction: the table below
+		// was built and gone through each time
+		if (!(tcon & 0xaa))
+			return false;
+		// the request flag in TCON (cleared on vectoring: timers and edge triggered inputs), the enable bit in IE and
+		// IP, the vector
+		struct Src { uint8_t flag; uint8_t enable; uint16_t vector; };
+		static constexpr Src srcs[] =
 		{
-			{(tcon & 0x02) != 0, 0x01, 0x03, 0x02},	// IE0
-			{(tcon & 0x20) != 0, 0x02, 0x0b, 0x20},	// TF0
-			{(tcon & 0x08) != 0, 0x04, 0x13, 0x08},	// IE1
-			{(tcon & 0x80) != 0, 0x08, 0x1b, 0x80},	// TF1
+			{0x02, 0x01, 0x03},	// IE0
+			{0x20, 0x02, 0x0b},	// TF0
+			{0x08, 0x04, 0x13},	// IE1
+			{0x80, 0x08, 0x1b},	// TF1
 		};
 		for (int level = 1; level >= 0; --level)
 		{
@@ -166,9 +236,9 @@ namespace mcs51
 			{
 				const auto& s = srcs[i];
 				const int prio = (sfr(IP) & s.enable) ? 1 : 0;
-				if (prio != level || !s.pending || !(ie & s.enable))
+				if (prio != level || !(tcon & s.flag) || !(ie & s.enable))
 					continue;
-				sfr(TCON) &= static_cast<uint8_t>(~s.clear);	// timers and edge triggered inputs clear on vectoring
+				sfr(TCON) &= static_cast<uint8_t>(~s.flag);
 				push(static_cast<uint8_t>(m_pc));
 				push(static_cast<uint8_t>(m_pc >> 8));
 				m_serviceStack[m_serviceDepth++ & 1] = m_inService;
@@ -180,43 +250,39 @@ namespace mcs51
 		return false;
 	}
 
+// the eight opcodes of a row that name a register, R0..R7 in their low three bits
+#define MCS51_RN(_row) \
+	case _row + 0x08: case _row + 0x09: case _row + 0x0a: case _row + 0x0b: \
+	case _row + 0x0c: case _row + 0x0d: case _row + 0x0e: case _row + 0x0f
+// a row of the arithmetic and logic operations on A, by operand: #imm, direct, @R0/@R1, R0..R7
+#define MCS51_ALU(_row, _do) \
+	case _row + 0x04: { const uint8_t v = fetch(); _do; break; } \
+	case _row + 0x05: { const uint8_t v = readDirect(fetch()); _do; break; } \
+	case _row + 0x06: case _row + 0x07: { const uint8_t v = indirect(op & 1); _do; break; } \
+	MCS51_RN(_row): { const uint8_t v = reg(op & 7); _do; break; }
+
 	int Cpu::step()
 	{
+		// a running timer has overflowed: its flag has to be there for the interrupt test
+		if (m_cycles >= m_timerEvent)
+			timersSync();
+
 		if (interrupts())
 		{
 			m_cycles += 2;
-			timers(2);
 			return 2;
 		}
 
-		const uint16_t pc0 = m_pc;
 		const uint8_t op = fetch();
 		const int cyc = g_cycles[op];
-
-		auto ajmpTarget = [&](uint8_t _lo) { return static_cast<uint16_t>((m_pc & 0xf800) | ((op & 0xe0) << 3) | _lo); };
-		auto indirect = [&](int _i) -> uint8_t& { return m_iram[reg(_i)]; };
-		// operand of the arithmetic/logic rows: 4 #imm, 5 direct, 6/7 @Ri, 8..f Rn
-		auto operand = [&](uint8_t _lo) -> uint8_t
-		{
-			switch (_lo)
-			{
-			case 4: return fetch();
-			case 5: return readDirect(fetch());
-			case 6: return indirect(0);
-			case 7: return indirect(1);
-			default: return reg(_lo - 8);
-			}
-		};
-
-		const uint8_t lo = op & 0x0f;
 
 		switch (op)
 		{
 		case 0x00: break;	// NOP
 		case 0x01: case 0x21: case 0x41: case 0x61: case 0x81: case 0xa1: case 0xc1: case 0xe1:
-			{ const uint8_t a = fetch(); m_pc = ajmpTarget(a); break; }
+			{ const uint8_t a = fetch(); m_pc = ajmpTarget(op, a); break; }
 		case 0x11: case 0x31: case 0x51: case 0x71: case 0x91: case 0xb1: case 0xd1: case 0xf1:
-			{ const uint8_t a = fetch(); push(static_cast<uint8_t>(m_pc)); push(static_cast<uint8_t>(m_pc >> 8)); m_pc = ajmpTarget(a); break; }
+			{ const uint8_t a = fetch(); push(static_cast<uint8_t>(m_pc)); push(static_cast<uint8_t>(m_pc >> 8)); m_pc = ajmpTarget(op, a); break; }
 		case 0x02: { const uint8_t h = fetch(), l = fetch(); m_pc = static_cast<uint16_t>(h << 8 | l); break; }
 		case 0x12: { const uint8_t h = fetch(), l = fetch(); push(static_cast<uint8_t>(m_pc)); push(static_cast<uint8_t>(m_pc >> 8)); m_pc = static_cast<uint16_t>(h << 8 | l); break; }
 		case 0x22: { const uint8_t h = pop(), l = pop(); m_pc = static_cast<uint16_t>(h << 8 | l); break; }
@@ -341,40 +407,35 @@ namespace mcs51
 		case 0xf5: writeDirect(fetch(), acc()); break;
 		case 0xf6: case 0xf7: indirect(op & 1) = acc(); break;
 
-		default:
-			switch (op & 0xf0)
+		MCS51_RN(0x00): ++reg(op & 7); break;				// INC Rn
+		MCS51_RN(0x10): --reg(op & 7); break;				// DEC Rn
+		MCS51_ALU(0x20, add(v, false))						// ADD
+		MCS51_ALU(0x30, add(v, cy()))						// ADDC
+		MCS51_ALU(0x40, acc() |= v)							// ORL A,x
+		MCS51_ALU(0x50, acc() &= v)							// ANL A,x
+		MCS51_ALU(0x60, acc() ^= v)							// XRL A,x
+		MCS51_RN(0x70): reg(op & 7) = fetch(); break;		// MOV Rn,#
+		MCS51_RN(0x80): writeDirect(fetch(), reg(op & 7)); break;	// MOV dir,Rn
+		MCS51_ALU(0x90, subb(v))							// SUBB
+		MCS51_RN(0xa0): reg(op & 7) = readDirect(fetch()); break;	// MOV Rn,dir
+		MCS51_RN(0xb0):										// CJNE Rn,#
 			{
-			case 0x00: ++reg(lo - 8); break;			// INC Rn
-			case 0x10: --reg(lo - 8); break;			// DEC Rn
-			case 0x20: add(operand(lo), false); break;	// ADD
-			case 0x30: add(operand(lo), cy()); break;	// ADDC
-			case 0x40: acc() |= operand(lo); break;		// ORL A,x
-			case 0x50: acc() &= operand(lo); break;		// ANL A,x
-			case 0x60: acc() ^= operand(lo); break;		// XRL A,x
-			case 0x70: reg(lo - 8) = fetch(); break;	// MOV Rn,#
-			case 0x80: writeDirect(fetch(), reg(lo - 8)); break;	// MOV dir,Rn
-			case 0x90: subb(operand(lo)); break;		// SUBB
-			case 0xa0: reg(lo - 8) = readDirect(fetch()); break;	// MOV Rn,dir
-			case 0xb0:									// CJNE Rn,#
-				{
-					const uint8_t x = reg(lo - 8), y = fetch();
-					const auto rel = static_cast<int8_t>(fetch());
-					setCy(x < y);
-					if (x != y) jumpRel(rel);
-					break;
-				}
-			case 0xc0: std::swap(reg(lo - 8), acc()); break;	// XCH A,Rn
-			case 0xd0: { const auto rel = static_cast<int8_t>(fetch()); if (--reg(lo - 8)) jumpRel(rel); break; }	// DJNZ Rn
-			case 0xe0: acc() = reg(lo - 8); break;		// MOV A,Rn
-			case 0xf0: reg(lo - 8) = acc(); break;		// MOV Rn,A
-			default: break;
+				const uint8_t x = reg(op & 7), y = fetch();
+				const auto rel = static_cast<int8_t>(fetch());
+				setCy(x < y);
+				if (x != y) jumpRel(rel);
+				break;
 			}
-			break;
+		MCS51_RN(0xc0): std::swap(reg(op & 7), acc()); break;	// XCH A,Rn
+		MCS51_RN(0xd0): { const auto rel = static_cast<int8_t>(fetch()); if (--reg(op & 7)) jumpRel(rel); break; }	// DJNZ Rn
+		MCS51_RN(0xe0): acc() = reg(op & 7); break;			// MOV A,Rn
+		MCS51_RN(0xf0): reg(op & 7) = acc(); break;			// MOV Rn,A
 		}
 
-		(void)pc0;
 		m_cycles += cyc;
-		timers(cyc);
 		return cyc;
 	}
+
+#undef MCS51_ALU
+#undef MCS51_RN
 }

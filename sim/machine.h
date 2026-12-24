@@ -6,7 +6,6 @@
 
 #include <array>
 #include <cstdint>
-#include <deque>
 #include <memory>
 #include <optional>
 #include <string>
@@ -155,6 +154,7 @@ namespace dl4
 		uint32_t m_dspShiftIn = 0, m_dspShiftOut = 0;
 		bool m_dspMiso = true;
 		uint64_t m_wordsToDsp = 0;
+		uint64_t m_hreqEvents = 0;		// words to the DSP and resets of it: what the 8051 can do to its HREQ line
 
 		// ADC
 		std::array<uint8_t, AdcChannels> m_adc{};
@@ -176,7 +176,39 @@ namespace dl4
 
 		int m_switchCode = 0;
 
-		// audio
-		std::deque<std::array<uint32_t, 2>> m_in, m_out;
+		// audio: the frames between process() and the DSP's audio port, a frame or two at a time. A queue that keeps its
+		// memory: std::deque took a block of memory and gave one back every 64 frames, on the audio thread
+		class FrameQueue
+		{
+		public:
+			using Frame = std::array<uint32_t, 2>;
+
+			bool empty() const { return m_size == 0; }
+			void clear() { m_first = m_size = 0; }
+			const Frame& front() const { return m_frames[m_first]; }
+			void pop_front() { m_first = (m_first + 1) & (m_frames.size() - 1); --m_size; }
+			void push_back(const Frame& _frame)
+			{
+				if (m_size == m_frames.size())
+					grow();
+				m_frames[(m_first + m_size) & (m_frames.size() - 1)] = _frame;
+				++m_size;
+			}
+
+		private:
+			// only if the DSP stops taking or giving frames while it runs: nothing is dropped, as before
+			void grow()
+			{
+				std::vector<Frame> frames(m_frames.size() * 2);
+				for (size_t i = 0; i < m_size; ++i)
+					frames[i] = m_frames[(m_first + i) & (m_frames.size() - 1)];
+				m_frames.swap(frames);
+				m_first = 0;
+			}
+
+			std::vector<Frame> m_frames = std::vector<Frame>(64);	// a power of two
+			size_t m_first = 0, m_size = 0;
+		};
+		FrameQueue m_in, m_out;
 	};
 }

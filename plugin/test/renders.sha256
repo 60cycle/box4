@@ -1,0 +1,23 @@
+# What fw4bench plays, as SHA-256 of the samples, and for the pedal on its own what it shows and keeps
+# (-state). A change to the emulation or to the plugin's audio path has to leave these lines as they are.
+# The -clocks lines are the instruction counts the emulation stopped at: they may move, and it is said
+# when they do. Written by tools/bench.py render --update
+machine-dl4  cd7f01c38ffa24dfe0aeecb96018d5ea602c80305ae71d1be79ba8a6d52a2aae
+machine-dl4-state  655705047f9c480ff52ec7603706e98d125fb8a2ba1499d29188047a5b648c6d
+machine-dl4-clocks  d68a5f89a0b350eec5142af5dab55395f101d0cecc4a2525f1d03be1d1a30a45
+machine-mm4  1b6f9d1f29f47d7ed86d9dd71cb0423dbc77368a6e1a692a209f3facb5ff6038
+machine-mm4-state  eb2e2a668695925ab73dccef68b4d060bdbafa0f65ff7c66d56e7930573cb548
+machine-mm4-clocks  b3c2331baa82d172ae31a15f7da2339ea41d127ec4df3c78e9f5ebd955979fa6
+machine-fm4  307a4a54b3096dbf7280d37c1306b461cefce832afcd0e26e18ebb56b71287fe
+machine-fm4-state  5a1fb194264c35f6cfb5a55a79a7c757d4ff3f32f0abe5273fb3bfa1f582b2b8
+machine-fm4-clocks  7d53c47ece5c37361444a5d4a05bdb5d5a9e6ab3f9975b98c401e8b024387669
+plugin-dl4-44100-512  2443e22ba89a94632b8a7091f147a65c96527dba9245002c137187af9ffb7233
+plugin-mm4-96000-1024  7d3af5da5ee5d7c34a85f57c48bc63dbc84e49401c29c7bd8ae044af23f84ac6
+plugin-fm4-48000-256-left  3c20ca37dc6a7dc3fb752401b3db584767792fb8be40007863e4d64920bd58fc
+plugin-dl4-88200-37  1418294e7679a569084aaf71e092fd77703f87351ea39d7ea870c81acdbc0ae7
+bench-tour-dl4  34468cc52c0f5e8ad728540d5f13df29af2e2a1a6f59057ca09ffdbede091153
+bench-tour-mm4  1666f291839a1d9e812d6c92a39691a5cff030d353f2ed9a8f2e74114e9780d4
+bench-tour-fm4  d5e21c0cc3395948d263a15fb58c9903a8333aeb890470473125353d21d84892
+bench-fresh-dl4  90f9dce552389cf917a1f653f22169c23f86fb5d55a775d401b21f65eec99c7e
+bench-fresh-mm4  673ea53378c5a214a28eea2c7e621e87d8920b59fac33a9add1f36aa047933aa
+bench-fresh-fm4  39ea7513b4676558279958cc6f41a20740f2327cde0a08167caa9bdfe3c815f2

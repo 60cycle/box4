@@ -93,7 +93,9 @@ namespace dl4
 
 		// DSP
 		m_validator = std::make_unique<dsp56k::DefaultMemoryValidator>();
-		m_periphX = std::make_unique<dsp56k::Peripherals56362>();
+		// The frames go through the two callbacks set below, so the ESAI is made without its own two rings of frames:
+		// 42 MB a pedal that were filled with zeros here and never used
+		m_periphX = std::make_unique<dsp56k::Peripherals56362>(nullptr, false);
 		m_periphY = std::make_unique<dsp56k::PeripheralsNop>();
 		m_mem = std::make_unique<dsp56k::Memory>(*m_validator, g_programMemory, 0x800000, g_externalMemory);
 		m_dsp = std::make_unique<dsp56k::DSP>(*m_mem, m_periphX.get(), m_periphY.get());
@@ -104,6 +106,15 @@ namespace dl4
 		cfg.doLoopExitOnPendingInterrupt = true;
 		// FM4 model 8 ends a DO loop with a BSR (P:$43C): without this the loop never retires and the DSP stops
 		cfg.supportBranchAtLoopEnd = true;
+		// The DL4 and MM4 load a model's routines into program memory. The JIT would mark every word of them as
+		// volatile for good and build no block across one: with each model loaded the per sample code ran in more
+		// and shorter blocks (82 entries a frame after one turn of the selector, 200 after twelve) and never recovered.
+		// A block at a written address is thrown away and built again either way
+		cfg.trackVolatilePMemory = false;
+		// Whole blocks have to be built again after each model's load, in the audio block that runs them first, and
+		// nearly all of that time was the JIT's optimizer (6 ms for one block of 1.3 ms, where the code generator
+		// itself takes a fraction of a millisecond). What it saves while a model plays is under 1 %
+		cfg.enableOptimizer = false;
 		m_dsp->getJit().setConfig(cfg);
 		// The JIT's table of entry points must cover every address the DSP can run. Elsewhere dsp56300 maps it for all of
 		// P memory at once; on macOS it grows it only as far as program memory has been written through the DSP. The boot
@@ -278,6 +289,7 @@ namespace dl4
 			if (rose & P3_RESET_DSP)
 			{
 				// DSP reset: back into the boot ROM, which loads the next program from SHI
+				++m_hreqEvents;
 				m_dspRunning = false;
 				m_bootIndex = 0;
 				m_bootWords.clear();
@@ -388,6 +400,7 @@ namespace dl4
 	void Machine::dspWordReceived(const uint32_t _w)
 	{
 		++m_wordsToDsp;
+		++m_hreqEvents;
 		static const bool trace = std::getenv("PEDAL_TRACE") != nullptr;
 		if (trace && m_wordsToDsp > 1064)
 			std::fprintf(stderr, "[%8.4fs] %s word %06x  (mcu pc %04x)\n", static_cast<double>(m_mcu->cycles()) / 1e6, m_dspRunning ? "dsp" : "boot", _w, m_mcu->pc());
@@ -453,8 +466,19 @@ namespace dl4
 		if (m_inSync || m_dsp->getProcessingMode() != dsp56k::DSP::LongInterrupt)
 			return;
 		m_inSync = true;
-		while (m_dspRunning && m_mcuBudget > -g_mcuLead && !hreqHigh())
+		// The line the 8051 waits for can only change here when a word of its own arrives at the DSP or when it resets
+		// the DSP: the DSP itself stands still. The SHI is asked again after one of those, not after every instruction
+		auto events = m_hreqEvents;
+		bool high = hreqHigh();
+		while (m_dspRunning && m_mcuBudget > -g_mcuLead && !high)
+		{
 			m_mcuBudget -= g_dspPerMcuCycle * m_mcu->step();
+			if (m_hreqEvents != events)
+			{
+				events = m_hreqEvents;
+				high = hreqHigh();
+			}
+		}
 		m_inSync = false;
 	}
 
@@ -512,7 +536,16 @@ namespace dl4
 				if (cycles == 0)
 					cycles = m_dsp->calcOpcodeCycles(m_dsp->getPC().toWord());
 				m_dsp->fastForward(static_cast<dsp56k::TWord>(turns), static_cast<dsp56k::TWord>(turns * cycles));
-				continue;	// the target may be reached with that
+				// The main program's wait was counted up to the turn before which the peripherals run. The emulator would
+				// now call them and then run that one jump in generated code, ten times a frame: here they are called
+				// and the turn is counted, which is the same without the way into the generated code and back
+				if (kind != 0 || m_dsp->getRemainingPeripheralsCycles() != 0 || m_dsp->getInterruptFunc() != m_dsp->getExecPeripheralsFunc())
+					continue;	// the target may be reached with that
+				if (!(m_dsp->getInstructionCounter() < target && execs++ < 4ull * _instructions))
+					break;
+				m_dsp->getExecPeripheralsFunc()(m_dsp.get());
+				m_dsp->fastForward(1, cycles);
+				continue;
 			}
 			m_dsp->exec();
 		}

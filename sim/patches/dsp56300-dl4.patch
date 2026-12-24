@@ -1,3 +1,36 @@
+diff --git a/source/dsp56kBase/ringbuffer.h b/source/dsp56kBase/ringbuffer.h
+index d6f4fc8..06c65fc 100644
+--- a/source/dsp56kBase/ringbuffer.h
++++ b/source/dsp56kBase/ringbuffer.h
+@@ -22,6 +22,15 @@ namespace dsp56k
+ 			initBuffer(m_data);
+ 		}
+ 
++		// A ring that its owner may leave unused: without _allocate it has no storage and nothing may be pushed or popped.
++		// The storage of a ring on the heap is filled with zeros when it is made, megabytes of it for audio frames
++		explicit RingBuffer(const bool _allocate) : m_writeCount(0), m_readCount(0), m_readSem(0), m_writeSem(static_cast<int>(C))
++		{
++			static_assert(!StackAlloc, "only a ring on the heap can be left without storage");
++			if(_allocate)
++				initBuffer(m_data);
++		}
++
+ 		// Movable so a Lock=false ring can live in a std::vector that reallocates (e.g. BypassBuffer). A ring
+ 		// is only ever moved single-threaded (no concurrent access), so lifting the counters out of their
+ 		// atomics with a relaxed load is safe. Only ever instantiated for Lock=false: the Lock=true semaphore
+diff --git a/source/dsp56kEmu/audio.cpp b/source/dsp56kEmu/audio.cpp
+index 50a01bc..94c75d0 100644
+--- a/source/dsp56kEmu/audio.cpp
++++ b/source/dsp56kEmu/audio.cpp
+@@ -5,6 +5,8 @@ namespace dsp56k
+ 	Audio::Audio(const bool _useRingBuffers/* = true*/)
+ 		: m_callback(nullptr)
+ 		, m_useRingBuffers(_useRingBuffers)
++		, m_audioInputs(_useRingBuffers)
++		, m_audioOutputs(_useRingBuffers)
+ 	{
+ 		setCallback({});
+ 
 diff --git a/source/dsp56kEmu/dma.cpp b/source/dsp56kEmu/dma.cpp
 index de5b522..a8ff858 100644
 --- a/source/dsp56kEmu/dma.cpp
@@ -28,6 +61,202 @@ index de5b522..a8ff858 100644
  
  		// Re-configuration: drop any previous trigger registration and clear the armed flag
  		// so arm() can re-initialize the working counters with the new DCR settings.
+diff --git a/source/dsp56kEmu/esai.cpp b/source/dsp56kEmu/esai.cpp
+index 2c15c44..c095684 100644
+--- a/source/dsp56kEmu/esai.cpp
++++ b/source/dsp56kEmu/esai.cpp
+@@ -6,7 +6,7 @@
+ 
+ namespace dsp56k
+ {
+-	Esai::Esai(IPeripherals& _periph, const EMemArea _area, Dma* _dma/* = nullptr*/) : m_periph(_periph), m_area(_area), m_vba((_area == MemArea_Y) ? (Vba_ESAI_1_Receive_Data - Vba_ESAI_Receive_Data) : 0), m_dma(_dma)
++	Esai::Esai(IPeripherals& _periph, const EMemArea _area, Dma* _dma/* = nullptr*/, const bool _useRingBuffers/* = true*/) : Esxi(_useRingBuffers), m_periph(_periph), m_area(_area), m_vba((_area == MemArea_Y) ? (Vba_ESAI_1_Receive_Data - Vba_ESAI_Receive_Data) : 0), m_dma(_dma)
+ 	{
+ 		m_tx.fill(0);
+ 		m_rx.fill(0);
+diff --git a/source/dsp56kEmu/esai.h b/source/dsp56kEmu/esai.h
+index 3cea11c..2010fe3 100644
+--- a/source/dsp56kEmu/esai.h
++++ b/source/dsp56kEmu/esai.h
+@@ -266,7 +266,8 @@ namespace dsp56k
+ 			M_IF0 = 0,					// Serial Input Flag 0
+ 		};
+ 
+-		explicit Esai(IPeripherals& _periph, EMemArea _area, Dma* _dma = nullptr);
++		// Without ring buffers the host has to set the callbacks that read and write the frames, see Audio
++		explicit Esai(IPeripherals& _periph, EMemArea _area, Dma* _dma = nullptr, bool _useRingBuffers = true);
+ 
+ 		void reset();
+ 		void setDSP(DSP* _dsp);
+diff --git a/source/dsp56kEmu/esxi.h b/source/dsp56kEmu/esxi.h
+index 480ed87..0f1e954 100644
+--- a/source/dsp56kEmu/esxi.h
++++ b/source/dsp56kEmu/esxi.h
+@@ -9,6 +9,8 @@ namespace dsp56k
+ 	class Esxi : public Audio
+ 	{
+ 	public:
++		explicit Esxi(const bool _useRingBuffers = true) : Audio(_useRingBuffers) {}
++
+ 		virtual void execTX() = 0;
+ 		virtual void execRX() = 0;
+ 
+diff --git a/source/dsp56kEmu/jit.cpp b/source/dsp56kEmu/jit.cpp
+index 4f84aa5..c10ef31 100644
+--- a/source/dsp56kEmu/jit.cpp
++++ b/source/dsp56kEmu/jit.cpp
+@@ -446,9 +446,53 @@ namespace dsp56k
+ 
+ 	void Jit::checkModeChange() noexcept
+ 	{
++		/*	The mode is worked out from the eight M registers and some bits of the SR, a hundred instructions, and this
++			runs after every block that may have changed one of them and at every long interrupt. Firmware goes back and
++			forth between a few sets of these registers (a pedal that sets up a modulo register for its delay lines
++			inside the audio interrupt: two of them). The last sets seen are kept with the mode that came out: the same
++			registers make the same mode.
++
++			Each register is read on its own. Generated code has often just written one of them, and a read that spans
++			two of them (as a memcmp over the eight does) has to wait until those writes have left the store buffer,
++			which costs more than working the mode out.
++		*/
++		const auto& r = dsp().regs();
++		const uint32_t sr = r.sr.toWord() & JitDspMode::SrModeChangeRelevantBits;
++
++		auto low16 = [&r](const size_t _i) { return static_cast<uint64_t>(r.m[_i].toWord() & 0xffff); };
++
++		const uint64_t m0to3 = low16(0) | low16(1) << 16 | low16(2) << 32 | low16(3) << 48;
++		const uint64_t m4to7 = low16(4) | low16(5) << 16 | low16(6) << 32 | low16(7) << 48;
++
+ 		JitDspMode mode;
++		bool known = false;
+ 
+-		mode.initialize(dsp());
++		for(uint32_t i=0; i<m_modeCache.size(); ++i)
++		{
++			const auto index = (m_modeCacheLast + i) % static_cast<uint32_t>(m_modeCache.size());
++			const auto& e = m_modeCache[index];
++
++			if(e.valid && e.sr == sr && e.m0to3 == m0to3 && e.m4to7 == m4to7)
++			{
++				mode = e.mode;
++				m_modeCacheLast = index;
++				known = true;
++				break;
++			}
++		}
++
++		if(!known)
++		{
++			mode.initialize(dsp());
++
++			m_modeCacheLast = m_modeCacheNext++ % static_cast<uint32_t>(m_modeCache.size());
++			auto& e = m_modeCache[m_modeCacheLast];
++			e.m0to3 = m0to3;
++			e.m4to7 = m4to7;
++			e.sr = sr;
++			e.mode = mode;
++			e.valid = true;
++		}
+ 
+ 		if(m_currentChain && m_currentChain->getMode() == mode)
+ 			return;
+diff --git a/source/dsp56kEmu/jit.h b/source/dsp56kEmu/jit.h
+index 5dc2773..952887b 100644
+--- a/source/dsp56kEmu/jit.h
++++ b/source/dsp56kEmu/jit.h
+@@ -1,5 +1,6 @@
+ #pragma once
+ 
++#include <array>
+ #include <memory>
+ 
+ #include "types.h"
+@@ -122,6 +123,18 @@ namespace dsp56k
+ 		std::unordered_map<JitDspMode, std::unique_ptr<JitBlockChain>, DspModeHash> m_chains;
+ 		JitBlockChain* m_currentChain = nullptr;
+ 
++		// the last sets of registers that checkModeChange has seen, each with the mode it makes
++		struct ModeCacheEntry
++		{
++			uint64_t m0to3 = 0, m4to7 = 0;	// the 16 bits of each M register that count
++			uint32_t sr = 0;
++			JitDspMode mode;
++			bool valid = false;
++		};
++		std::array<ModeCacheEntry, 4> m_modeCache{};
++		uint32_t m_modeCacheLast = 0;
++		uint32_t m_modeCacheNext = 0;
++
+ 		std::vector<TJitFunc> m_jitFuncs;
+ 		std::set<TWord> m_volatileP;
+ 		std::map<TWord, TWord> m_loops;
+diff --git a/source/dsp56kEmu/jitblockchain.cpp b/source/dsp56kEmu/jitblockchain.cpp
+index fe8e2a0..4d14ed9 100644
+--- a/source/dsp56kEmu/jitblockchain.cpp
++++ b/source/dsp56kEmu/jitblockchain.cpp
+@@ -26,14 +26,26 @@ namespace dsp56k
+ 		const auto& mem = _jit.dsp().memory();
+ 		const auto pSize = mem.sizeP();
+ 
+-		m_jitFuncs.init(pSize, &funcCreate);
++		/*	A block of these two tables is filled when it is first used, and the block that stands for all unused ones
++			when the chain is made. A chain is made when the DSP enters a mode for the first time, on the thread that
++			runs the DSP, in the middle of the audio. With the default of 16384 entries per block that was 128 KB and
++			256 KB to fill, three or four times per new mode: some 225 page faults, most of a millisecond. A program
++			is a few thousand words, so smaller blocks leave most of that out. 64 KB is the smallest block that every
++			system maps (the allocation granularity of Windows).
++		*/
++		constexpr size_t blockBytes = 64 * 1024;
++
++		static_assert(blockBytes % sizeof(TJitFunc) == 0 && ((blockBytes / sizeof(TJitFunc)) & (blockBytes / sizeof(TJitFunc) - 1)) == 0, "entries per block must be a power of two");
++		static_assert(blockBytes % sizeof(JitCacheEntry) == 0 && ((blockBytes / sizeof(JitCacheEntry)) & (blockBytes / sizeof(JitCacheEntry) - 1)) == 0, "entries per block must be a power of two");
++
++		m_jitFuncs.init(pSize, &funcCreate, blockBytes / sizeof(TJitFunc));
+ 		m_jitFuncs.setResizedCallback([this]() { onFuncsResized(); });
+ 
+ 		m_jitCache.init(pSize, [](JitCacheEntry* _ptr, size_t _count)
+ 		{
+ 			for (size_t i = 0; i < _count; ++i)
+ 				new (&_ptr[i]) JitCacheEntry();
+-		});
++		}, blockBytes / sizeof(JitCacheEntry));
+ 
+ 		if(_usedFuncSize)
+ 			ensureFuncSize(_usedFuncSize);
+diff --git a/source/dsp56kEmu/peripherals.cpp b/source/dsp56kEmu/peripherals.cpp
+index 68e8e2a..3436d65 100644
+--- a/source/dsp56kEmu/peripherals.cpp
++++ b/source/dsp56kEmu/peripherals.cpp
+@@ -383,12 +383,12 @@ namespace dsp56k
+ 		m_essi1.terminate();
+ 	}
+ 
+-	Peripherals56362::Peripherals56362(Peripherals56367* _peripherals56367/* = nullptr*/)
++	Peripherals56362::Peripherals56362(Peripherals56367* _peripherals56367/* = nullptr*/, const bool _audioRingBuffers/* = true*/)
+ 	: IPeripherals(PeripheralType::Peripherals56362)
+ 	, m_mem{}
+ 	, m_dma(*this)
+ 	, m_esaiClock(*this)
+-	, m_esai(*this, MemArea_X, &m_dma)
++	, m_esai(*this, MemArea_X, &m_dma, _audioRingBuffers)
+ 	, m_hdi08(*this)
+ 	, m_shi(*this)
+ 	, m_dax(*this)
+diff --git a/source/dsp56kEmu/peripherals.h b/source/dsp56kEmu/peripherals.h
+index 9d95bc1..1788f27 100644
+--- a/source/dsp56kEmu/peripherals.h
++++ b/source/dsp56kEmu/peripherals.h
+@@ -213,7 +213,9 @@ namespace dsp56k
+ 		// implementation
+ 		//
+ 	public:
+-		Peripherals56362(Peripherals56367* _peripherals56367 = nullptr);
++		// _audioRingBuffers: the ESAI keeps its two rings of audio frames, 42 MB that are filled with zeros here. A host
++		// that sets the callbacks of the ESAI itself (setReadRxCallback, setWriteTxCallback) never uses them
++		Peripherals56362(Peripherals56367* _peripherals56367 = nullptr, bool _audioRingBuffers = true);
+ 		
+ 		TWord read(TWord _addr, Instruction _inst) override;
+ 		const TWord* readAsPtr(TWord _addr, Instruction _inst) override;
 diff --git a/source/dsp56kEmu/shi.cpp b/source/dsp56kEmu/shi.cpp
 index 8ee763a..2f4987c 100644
 --- a/source/dsp56kEmu/shi.cpp

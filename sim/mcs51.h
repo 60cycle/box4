@@ -83,7 +83,13 @@ namespace mcs51
 		void subb(uint8_t _v);
 		void jumpRel(int8_t _rel) { m_pc = static_cast<uint16_t>(m_pc + _rel); }
 
-		void timers(int _cycles);
+		uint8_t& indirect(int _i) { return m_iram[reg(_i)]; }
+		uint16_t ajmpTarget(uint8_t _op, uint8_t _lo) const { return static_cast<uint16_t>((m_pc & 0xf800) | ((_op & 0xe0) << 3) | _lo); }
+
+		// TCON, TMOD, TL0, TL1, TH0, TH1: what the timers count in and what they count by
+		static bool timerSfr(uint8_t _a) { return _a >= TCON && _a <= TH1; }
+		void timersSync();
+		void timersSchedule();
 		bool interrupts();
 
 		std::vector<uint8_t> m_code;
@@ -93,6 +99,8 @@ namespace mcs51
 
 		uint16_t m_pc = 0;
 		uint64_t m_cycles = 0;
+		uint64_t m_timerSync = 0;			// the timer registers are counted up to this machine cycle
+		uint64_t m_timerEvent = ~0ull;		// the machine cycle at which a running timer overflows next
 		int m_inService = -1;			// priority level being served, -1 none
 		std::array<int, 2> m_serviceStack{-1, -1};
 		int m_serviceDepth = 0;

@@ -30,6 +30,22 @@ add_library(fw4core STATIC ${SIM_DIR}/machine.cpp ${SIM_DIR}/machine.h ${SIM_DIR
 target_include_directories(fw4core PUBLIC ${SIM_DIR} ${THIRD_PARTY}/dsp56300/source)
 target_link_libraries(fw4core PUBLIC dsp56kEmu)
 
+# The pedal and the emulator end up inside the plugin's shared object, and nothing outside it calls them. With the
+# default visibility every call between two of their functions went through the PLT there, and none could be inlined,
+# since another library may replace an exported function
+set_target_properties(fw4core dsp56kEmu dsp56kBase asmjit PROPERTIES
+	C_VISIBILITY_PRESET hidden
+	CXX_VISIBILITY_PRESET hidden
+	VISIBILITY_INLINES_HIDDEN ON)
+
+# The plugin's own code is optimised at link time (juce_recommended_lto_flags below), these libraries were not: nothing
+# of the emulator could be inlined into the pedal's loop around it, or the other way round
+include(CheckIPOSupported)
+check_ipo_supported(RESULT FW4_IPO OUTPUT FW4_IPO_OUTPUT)
+if(FW4_IPO)
+	set_target_properties(fw4core dsp56kEmu dsp56kBase asmjit PROPERTIES INTERPROCEDURAL_OPTIMIZATION_RELEASE ON)
+endif()
+
 juce_add_plugin(FW4
 	COMPANY_NAME "60 Cycle"
 	PLUGIN_MANUFACTURER_CODE Fw4x
@@ -89,11 +105,48 @@ target_link_libraries(FW4 PRIVATE
 	juce::juce_recommended_config_flags
 	juce::juce_recommended_lto_flags)
 
+# JUCE's drawing and its widgets are half of the code in the binaries, and none of it runs on the audio thread (the
+# editor is a web view): they are built for size. Linux only, where it was measured
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+	file(GLOB FW4_GUI_SOURCES
+		${THIRD_PARTY}/JUCE8/modules/juce_graphics/juce_graphics*.cpp
+		${THIRD_PARTY}/JUCE8/modules/juce_graphics/juce_graphics*.c
+		${THIRD_PARTY}/JUCE8/modules/juce_gui_basics/juce_gui_basics*.cpp
+		${THIRD_PARTY}/JUCE8/modules/juce_gui_extra/juce_gui_extra*.cpp)
+	set_source_files_properties(${FW4_GUI_SOURCES} PROPERTIES COMPILE_OPTIONS "-Os")
+endif()
+
+# The table of local symbols is a fifth of each binary and is read by debuggers and profilers only: nothing loads
+# it when the plugin runs. The plugin's own exported symbols stay. Linux only: a Windows binary has its symbols in
+# a file of their own, and macOS is left to the tools that sign the bundle
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+	foreach(format VST3 Standalone)
+		target_link_options(FW4_${format} PRIVATE $<$<CONFIG:Release>:LINKER:--strip-all>)
+	endforeach()
+endif()
+
 # offline test of the processor (not part of the plugin)
 add_executable(fw4test EXCLUDE_FROM_ALL test/main.cpp)
 target_link_libraries(fw4test PRIVATE FW4 juce::juce_recommended_config_flags)
 target_include_directories(fw4test PRIVATE $<TARGET_PROPERTY:FW4,INCLUDE_DIRECTORIES>)
 target_compile_definitions(fw4test PRIVATE $<TARGET_PROPERTY:FW4,COMPILE_DEFINITIONS>)
+
+# the benchmark and the fixed renders, see tools/bench.py (not part of the plugin). The code under test sits in a
+# shared object, as it does in the VST3, so that calls between its parts cost what they cost there. Linux only
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+	add_library(fw4benchlib SHARED EXCLUDE_FROM_ALL test/bench.cpp)
+	target_link_libraries(fw4benchlib PRIVATE FW4 juce::juce_recommended_config_flags)
+	target_include_directories(fw4benchlib PRIVATE $<TARGET_PROPERTY:FW4,INCLUDE_DIRECTORIES>)
+	target_compile_definitions(fw4benchlib PRIVATE $<TARGET_PROPERTY:FW4,COMPILE_DEFINITIONS>)
+	target_compile_options(fw4benchlib PRIVATE -fno-builtin-malloc -fno-builtin-free -fno-builtin-calloc -fno-builtin-realloc)
+	add_executable(fw4bench EXCLUDE_FROM_ALL test/bench_main.cpp)
+	target_link_libraries(fw4bench PRIVATE fw4benchlib)
+	set_target_properties(fw4benchlib fw4bench PROPERTIES
+		OUTPUT_NAME fw4bench
+		LIBRARY_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/bench
+		RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/bench
+		BUILD_RPATH "\$ORIGIN")
+endif()
 
 # loads the built VST3 like a JUCE host does (not part of the plugin)
 juce_add_console_app(fw4host PRODUCT_NAME "fw4host")
