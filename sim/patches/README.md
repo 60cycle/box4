@@ -14,5 +14,9 @@ Apply with `git -C third_party/dsp56300 apply ../../sim/patches/dsp56300-dl4.pat
    M registers and some bits of the SR) with the mode that came out of them, and works the mode out only for a set
    it has not seen. The pedals check the mode six times per sample and go between two sets. The registers are read
    one by one on purpose, see the comment there.
+5. `Peripherals56362(…, _audioRingBuffers = true)` (peripherals.h/.cpp, esai.h/.cpp, esxi.h, audio.cpp,
+   dsp56kBase/ringbuffer.h): with `false` the ESAI is made without its two rings of audio frames. They are 42 MB,
+   filled with zeros when the peripherals are made, and a host that sets the ESAI's two frame callbacks itself, as
+   the pedal does, never uses them. The default keeps them.
 
 Anything distributed with these changes is GPLv3 and must ship this source.

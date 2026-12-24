@@ -1,3 +1,36 @@
+diff --git a/source/dsp56kBase/ringbuffer.h b/source/dsp56kBase/ringbuffer.h
+index d6f4fc8..06c65fc 100644
+--- a/source/dsp56kBase/ringbuffer.h
++++ b/source/dsp56kBase/ringbuffer.h
+@@ -22,6 +22,15 @@ namespace dsp56k
+ 			initBuffer(m_data);
+ 		}
+ 
++		// A ring that its owner may leave unused: without _allocate it has no storage and nothing may be pushed or popped.
++		// The storage of a ring on the heap is filled with zeros when it is made, megabytes of it for audio frames
++		explicit RingBuffer(const bool _allocate) : m_writeCount(0), m_readCount(0), m_readSem(0), m_writeSem(static_cast<int>(C))
++		{
++			static_assert(!StackAlloc, "only a ring on the heap can be left without storage");
++			if(_allocate)
++				initBuffer(m_data);
++		}
++
+ 		// Movable so a Lock=false ring can live in a std::vector that reallocates (e.g. BypassBuffer). A ring
+ 		// is only ever moved single-threaded (no concurrent access), so lifting the counters out of their
+ 		// atomics with a relaxed load is safe. Only ever instantiated for Lock=false: the Lock=true semaphore
+diff --git a/source/dsp56kEmu/audio.cpp b/source/dsp56kEmu/audio.cpp
+index 50a01bc..94c75d0 100644
+--- a/source/dsp56kEmu/audio.cpp
++++ b/source/dsp56kEmu/audio.cpp
+@@ -5,6 +5,8 @@ namespace dsp56k
+ 	Audio::Audio(const bool _useRingBuffers/* = true*/)
+ 		: m_callback(nullptr)
+ 		, m_useRingBuffers(_useRingBuffers)
++		, m_audioInputs(_useRingBuffers)
++		, m_audioOutputs(_useRingBuffers)
+ 	{
+ 		setCallback({});
+ 
 diff --git a/source/dsp56kEmu/dma.cpp b/source/dsp56kEmu/dma.cpp
 index de5b522..a8ff858 100644
 --- a/source/dsp56kEmu/dma.cpp
@@ -28,6 +61,46 @@ index de5b522..a8ff858 100644
  
  		// Re-configuration: drop any previous trigger registration and clear the armed flag
  		// so arm() can re-initialize the working counters with the new DCR settings.
+diff --git a/source/dsp56kEmu/esai.cpp b/source/dsp56kEmu/esai.cpp
+index 2c15c44..c095684 100644
+--- a/source/dsp56kEmu/esai.cpp
++++ b/source/dsp56kEmu/esai.cpp
+@@ -6,7 +6,7 @@
+ 
+ namespace dsp56k
+ {
+-	Esai::Esai(IPeripherals& _periph, const EMemArea _area, Dma* _dma/* = nullptr*/) : m_periph(_periph), m_area(_area), m_vba((_area == MemArea_Y) ? (Vba_ESAI_1_Receive_Data - Vba_ESAI_Receive_Data) : 0), m_dma(_dma)
++	Esai::Esai(IPeripherals& _periph, const EMemArea _area, Dma* _dma/* = nullptr*/, const bool _useRingBuffers/* = true*/) : Esxi(_useRingBuffers), m_periph(_periph), m_area(_area), m_vba((_area == MemArea_Y) ? (Vba_ESAI_1_Receive_Data - Vba_ESAI_Receive_Data) : 0), m_dma(_dma)
+ 	{
+ 		m_tx.fill(0);
+ 		m_rx.fill(0);
+diff --git a/source/dsp56kEmu/esai.h b/source/dsp56kEmu/esai.h
+index 3cea11c..2010fe3 100644
+--- a/source/dsp56kEmu/esai.h
++++ b/source/dsp56kEmu/esai.h
+@@ -266,7 +266,8 @@ namespace dsp56k
+ 			M_IF0 = 0,					// Serial Input Flag 0
+ 		};
+ 
+-		explicit Esai(IPeripherals& _periph, EMemArea _area, Dma* _dma = nullptr);
++		// Without ring buffers the host has to set the callbacks that read and write the frames, see Audio
++		explicit Esai(IPeripherals& _periph, EMemArea _area, Dma* _dma = nullptr, bool _useRingBuffers = true);
+ 
+ 		void reset();
+ 		void setDSP(DSP* _dsp);
+diff --git a/source/dsp56kEmu/esxi.h b/source/dsp56kEmu/esxi.h
+index 480ed87..0f1e954 100644
+--- a/source/dsp56kEmu/esxi.h
++++ b/source/dsp56kEmu/esxi.h
+@@ -9,6 +9,8 @@ namespace dsp56k
+ 	class Esxi : public Audio
+ 	{
+ 	public:
++		explicit Esxi(const bool _useRingBuffers = true) : Audio(_useRingBuffers) {}
++
+ 		virtual void execTX() = 0;
+ 		virtual void execRX() = 0;
+ 
 diff --git a/source/dsp56kEmu/jit.cpp b/source/dsp56kEmu/jit.cpp
 index 4f84aa5..c10ef31 100644
 --- a/source/dsp56kEmu/jit.cpp
@@ -117,6 +190,40 @@ index 5dc2773..952887b 100644
  		std::vector<TJitFunc> m_jitFuncs;
  		std::set<TWord> m_volatileP;
  		std::map<TWord, TWord> m_loops;
+diff --git a/source/dsp56kEmu/peripherals.cpp b/source/dsp56kEmu/peripherals.cpp
+index 68e8e2a..3436d65 100644
+--- a/source/dsp56kEmu/peripherals.cpp
++++ b/source/dsp56kEmu/peripherals.cpp
+@@ -383,12 +383,12 @@ namespace dsp56k
+ 		m_essi1.terminate();
+ 	}
+ 
+-	Peripherals56362::Peripherals56362(Peripherals56367* _peripherals56367/* = nullptr*/)
++	Peripherals56362::Peripherals56362(Peripherals56367* _peripherals56367/* = nullptr*/, const bool _audioRingBuffers/* = true*/)
+ 	: IPeripherals(PeripheralType::Peripherals56362)
+ 	, m_mem{}
+ 	, m_dma(*this)
+ 	, m_esaiClock(*this)
+-	, m_esai(*this, MemArea_X, &m_dma)
++	, m_esai(*this, MemArea_X, &m_dma, _audioRingBuffers)
+ 	, m_hdi08(*this)
+ 	, m_shi(*this)
+ 	, m_dax(*this)
+diff --git a/source/dsp56kEmu/peripherals.h b/source/dsp56kEmu/peripherals.h
+index 9d95bc1..1788f27 100644
+--- a/source/dsp56kEmu/peripherals.h
++++ b/source/dsp56kEmu/peripherals.h
+@@ -213,7 +213,9 @@ namespace dsp56k
+ 		// implementation
+ 		//
+ 	public:
+-		Peripherals56362(Peripherals56367* _peripherals56367 = nullptr);
++		// _audioRingBuffers: the ESAI keeps its two rings of audio frames, 42 MB that are filled with zeros here. A host
++		// that sets the callbacks of the ESAI itself (setReadRxCallback, setWriteTxCallback) never uses them
++		Peripherals56362(Peripherals56367* _peripherals56367 = nullptr, bool _audioRingBuffers = true);
+ 		
+ 		TWord read(TWord _addr, Instruction _inst) override;
+ 		const TWord* readAsPtr(TWord _addr, Instruction _inst) override;
 diff --git a/source/dsp56kEmu/shi.cpp b/source/dsp56kEmu/shi.cpp
 index 8ee763a..2f4987c 100644
 --- a/source/dsp56kEmu/shi.cpp

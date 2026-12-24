@@ -473,3 +473,75 @@ kernel time (the cycle counter counts user mode only, which is why its cycles fe
 the heavy blocks it does reach, which both sessions show: those of presets and of a playing model 5 to 12 % down.
 Renders the same, clocks included; `fw4test` passes.
 
+### 13. Smaller blocks for the JIT's two tables per mode (dsp56300 patch): measured, set aside until after 14
+
+Each JIT mode has two tables over all of program memory, mapped lazily in blocks of 16384 entries (128 KB and
+256 KB). A new mode fills the block that stands for all unused ones and the first blocks it uses, on the audio
+thread: 225 to 235 page faults in one block. With blocks of 64 KB: the same on average (+0.12 % and +0.20 % in
+time), worst block 1203 → 909 µs (−24.4 %) and 1183 → 916 µs (−22.6 %). But CPU from a new instance to sound
++6.3 % and +5.3 %, more than the 3 % floor. By load: one of the three new instances takes 15 ms more (84 → 99 ms),
+every other load 1 to 3 % less. 15 ms is what it takes to fault in 42 MB, and the same build takes 71 000 page
+faults in one run and 97 000 in the next: the loads were measuring where malloc put 42 MB, which led to 14. Set
+aside, to be measured again on top of 14.
+
+### 14. The ESAI without its two rings of audio frames (dsp56300 patch): kept, for memory and load time
+
+`Peripherals56362` makes the ESAI with two ring buffers of 32768 audio frames, 16.9 MB and 25.3 MB, and fills them
+with zeros: 10 370 page faults for every pedal that is made. The pedal sets the ESAI's two frame callbacks itself
+and never uses the rings. With a new argument the peripherals are made without them (the default keeps them).
+Expected: 42 MB less per pedal, 10 ms less per load, nothing while it plays.
+
+| against 12 | first session | second session |
+|---|---|---|
+| resident memory, one pedal | 64 136 → 22 828 KiB, **−64.4 %** | 64 108 → 22 828 KiB |
+| heap, one pedal | 45 732 → 4 508 KiB, **−90.1 %** | the same |
+| peak resident memory (two pedals crossfading) | 116 336 → 33 744 KiB, **−71.0 %** | 116 288 → 33 860 KiB |
+| CPU from a new instance to sound, quiet | 88.66 → 79.07 ms, **−10.8 %** | 87.90 → 77.77 ms, −11.5 % |
+| CPU of a unit change, quiet | 87.81 → 74.50 ms, **−15.2 %** | 87.42 → 73.50 ms, −15.9 % |
+| CPU of a project load, quiet | 76.32 → 75.74 ms, −0.8 % | 76.28 → 75.58 ms, −0.9 % |
+| quiet ms/s, all | 54.59 → 55.05, **+0.85 %** | 54.42 → 54.85, **+0.80 %** |
+| quiet cycles, all | +1.13 % | +1.17 % |
+| instructions | the same | the same |
+| worst block, quiet | 1198 → 1177 µs | 1153 → 1148 µs |
+
+Memory and load time as expected, but 1 % more CPU time while playing, twice, with the same instructions. Counted
+over a whole run: fewer misses of the data cache (150 M → 128 M) and of the data TLB (584 k → 220 k), but more of
+the instruction cache (474 M → 568 M fetches from L2, +20 %) and of the op cache (+5.5 %). The hot functions are at
+other addresses in the two builds: the linker ordered them differently around the changed constructor.
+
+To tell the change from where its code landed, one binary that keeps or drops the rings by an environment
+variable (scratch build), with rings against without, 7 runs each: −0.42 % in time, +0.36 % in cycles, memory
+and load time as in the table. So the rings themselves cost or save nothing while the pedal plays.
+
+And the same source in other places: a filler function of 16, 48, 112 and 1040 bytes after the pedal's code
+(scratch builds), all by turns, 3 runs each:
+
+| build | quiet ms/s | quiet Mcycles/s |
+|---|---|---|
+| 12 | 53.59 | 258.51 |
+| 14 | 53.91 | 261.59 |
+| 14 with the switch | 54.05 | 261.89 |
+| 14 + 16 bytes | 54.27 | 262.00 |
+| 14 + 48 bytes (lands as + 16) | 53.98 | 261.62 |
+| 14 + 112 bytes | 53.74 | 260.47 |
+| 14 + 1040 bytes | 54.20 | 263.65 |
+
+**Where the linker puts the code is worth 1 % or more**: 1.2 % in cycles between the fillers alone, and the build
+of 12 is another 0.8 % below the best of them. A run fetches code from L2 470 to 570 million times, the
+instruction cache of 32 KB does not hold what the pedal runs, and how often depends on which addresses collide.
+The noise floor of 0.5 % was found by running one build twice and does not contain this. From here on:
+
+- a change in CPU time while playing counts only above 1.5 % in cycles, or when the instruction count falls with
+  it (instructions do not depend on the place of the code);
+- of the changes kept so far, 5 (−1.5 %), 7 (−1.0 to −1.75 %, kept for the allocations) and 11 (−0.9 %, with
+  −2.0 % instructions) are of the size that placement alone can produce. Their instruction counts fell (5: −3.1 %,
+  11: −2.0 %; 7: the same), so 5 and 11 stand on that and 7 stands on its allocations.
+
+Kept: its gains in memory and load time are far above their floors, and the 1 % is not the change's. Renders the
+same, clocks included; `fw4test` passes; the patch file applies to a clean dsp56300.
+
+Seen on the way, not changed: the emulator locks its memory areas with `mlock`, and with the usual limit of 8 MB
+exactly one fits, the first 8 MB of X memory. It is populated when a pedal is made while nothing else is locked
+(5 ms in the call under `strace`), every other area fails with ENOMEM. Locking is the emulator's own decision and
+works in full where the limit is raised, so it stays.
+

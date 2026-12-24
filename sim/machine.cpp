@@ -93,7 +93,9 @@ namespace dl4
 
 		// DSP
 		m_validator = std::make_unique<dsp56k::DefaultMemoryValidator>();
-		m_periphX = std::make_unique<dsp56k::Peripherals56362>();
+		// The frames go through the two callbacks set below, so the ESAI is made without its own two rings of frames:
+		// 42 MB a pedal that were filled with zeros here and never used
+		m_periphX = std::make_unique<dsp56k::Peripherals56362>(nullptr, false);
 		m_periphY = std::make_unique<dsp56k::PeripheralsNop>();
 		m_mem = std::make_unique<dsp56k::Memory>(*m_validator, g_programMemory, 0x800000, g_externalMemory);
 		m_dsp = std::make_unique<dsp56k::DSP>(*m_mem, m_periphX.get(), m_periphY.get());
