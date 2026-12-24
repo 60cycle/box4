@@ -370,3 +370,36 @@ here: on Windows and macOS the same property turns on `/GL` + `/LTCG` and `-flto
 The dlopen time that `bench.py sizes` prints is wall time of single runs and differs between sessions by more than
 between builds (1.7 ms one day, 3.0 ms another, for the same library): from here on it is compared by turns too.
 
+Profile after 9 (shares of the audio thread): the DSP's code 27.5 %, the loop around the DSP 20.8 %, peripherals and
+interrupts 16.0 %, the 8051 14.3 %, trampoline 5.9 %, JIT mode checks and run wrappers 4.3 %, coupling of the 8051
+4.2 %, the plugin 2.8 %.
+
+Counted on the harness, the 8051 by opcode: 15.7 instructions per frame at 132 instructions of the computer each,
+and the simplest (`CLR A`) takes 100. The fixed part of a step: 28 for the call that counts the timers, about 35 for
+the frame of `step()` (a stack protector and the closures of three lambdas, written to the stack every time), 22
+for the dispatch, a second jump table for the opcodes that name a register.
+
+### 10. The 8051's timers counted when something looks: kept
+
+`Cpu::timers()` ran after every instruction and counted each machine cycle into TL/TH. Now the registers stay as
+they are until an instruction reads or writes one of the six timer registers, or until the cycle at which a running
+timer overflows (known in advance), and are then brought up to date in one go. Expected from the harness: 3 to 4 %
+fewer instructions, 5.8 % fewer cycles.
+
+Checked apart from the renders: the old core and the new one side by side on random code with random pins, 60
+million steps in 3000 rounds (all 256 opcodes, 241 000 interrupt entries, the timers in all four modes and started
+close to their overflow): the same cycles, PC, RAM, registers, pins asked and latches written after every step.
+Four bugs planted in the new core to test the test were each found within 18 000 steps.
+
+| against 9 | |
+|---|---|
+| quiet ms/s, all | 58.34 → 56.20, **−3.67 %** |
+| a model playing / model change / project load | −3.9 % / −3.7 % / −3.8 % |
+| DL4 / MM4 / FM4 | −4.3 % / −2.8 % / −3.8 % |
+| quiet cycles, all | 272.3 M → 258.9 M, −4.90 % |
+| instructions | 773.6 M → 750.8 M per s, −2.95 % |
+| worst block, quiet | 1214 → 1178 µs, −3.0 % (in cycles −11.1 %) |
+| load, quiet CPU ms (new / project) | 98.1 → 92.6 / 82.2 → 79.8 |
+
+Renders the same, clocks included; `fw4test` passes.
+

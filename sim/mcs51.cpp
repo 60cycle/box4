@@ -1,5 +1,7 @@
 #include "mcs51.h"
 
+#include <algorithm>
+
 namespace mcs51
 {
 	namespace
@@ -41,6 +43,8 @@ namespace mcs51
 		m_pc = 0;
 		m_inService = -1;
 		m_serviceDepth = 0;
+		m_timerSync = m_cycles;
+		m_timerEvent = ~0ull;
 		for (int p = 0; p < 4; ++p)
 			if (m_latchWritten) m_latchWritten(p, 0xff);
 	}
@@ -63,6 +67,8 @@ namespace mcs51
 			const uint8_t driven = m_drivenPins ? m_drivenPins(port) : 0;
 			return static_cast<uint8_t>((sfr(_a) | driven) & ext);
 		}
+		if (timerSfr(_a))
+			timersSync();
 		return sfr(_a);
 	}
 
@@ -71,6 +77,14 @@ namespace mcs51
 		if (_a < 0x80)
 		{
 			m_iram[_a] = _v;
+			return;
+		}
+		if (timerSfr(_a))
+		{
+			// the timers have counted up to here with what they had, and count on from here with what is written
+			timersSync();
+			sfr(_a) = _v;
+			timersSchedule();
 			return;
 		}
 		sfr(_a) = _v;
@@ -113,35 +127,85 @@ namespace mcs51
 		acc() = static_cast<uint8_t>(r);
 	}
 
-	void Cpu::timers(const int _cycles)
+	/*	The timers count machine cycles. They are not counted after each instruction: the registers stay as they are
+		until an instruction reads or writes one of them, or until the cycle at which a running timer overflows, and are
+		then brought up to the cycle count in one go. Each of these moments sees what counting one by one gives.
+	*/
+	void Cpu::timersSync()
 	{
-		const uint8_t tmod = sfr(TMOD);
-		for (int t = 0; t < 2; ++t)
+		const uint64_t n = m_cycles - m_timerSync;
+		m_timerSync = m_cycles;
+		if (n)
 		{
-			if (!(sfr(TCON) & (t ? 0x40 : 0x10)))	// TR0 / TR1
-				continue;
-			const int mode = (tmod >> (4 * t)) & 3;
-			uint8_t& tl = sfr(t ? TL1 : TL0);
-			uint8_t& th = sfr(t ? TH1 : TH0);
-			const uint8_t tf = t ? 0x80 : 0x20;
-			for (int i = 0; i < _cycles; ++i)
+			const uint8_t tmod = sfr(TMOD);
+			for (int t = 0; t < 2; ++t)
 			{
-				if (mode == 1)
+				if (!(sfr(TCON) & (t ? 0x40 : 0x10)))	// TR0 / TR1
+					continue;
+				uint8_t& tl = sfr(t ? TL1 : TL0);
+				uint8_t& th = sfr(t ? TH1 : TH0);
+				const uint8_t tf = t ? 0x80 : 0x20;
+				switch ((tmod >> (4 * t)) & 3)
 				{
-					if (++tl == 0 && ++th == 0) sfr(TCON) |= tf;
-				}
-				else if (mode == 2)
-				{
-					if (++tl == 0) { tl = th; sfr(TCON) |= tf; }
-				}
-				else if (mode == 0)
-				{
-					// 13 bit: TL counts 0..31
-					tl = static_cast<uint8_t>((tl + 1) & 0x1f);
-					if (tl == 0 && ++th == 0) sfr(TCON) |= tf;
+				case 0:
+					{
+						// 13 bit: TL counts 0..31
+						const uint64_t v = (static_cast<uint64_t>(th) << 5 | (tl & 0x1f)) + n;
+						if (v > 0x1fff) sfr(TCON) |= tf;
+						tl = static_cast<uint8_t>(v & 0x1f);
+						th = static_cast<uint8_t>(v >> 5);
+						break;
+					}
+				case 1:
+					{
+						const uint64_t v = (static_cast<uint64_t>(th) << 8 | tl) + n;
+						if (v > 0xffff) sfr(TCON) |= tf;
+						tl = static_cast<uint8_t>(v);
+						th = static_cast<uint8_t>(v >> 8);
+						break;
+					}
+				case 2:
+					{
+						// 8 bit, TL starts again at TH
+						const uint64_t first = 0x100u - tl;
+						if (n < first)
+						{
+							tl = static_cast<uint8_t>(tl + n);
+						}
+						else
+						{
+							sfr(TCON) |= tf;
+							tl = static_cast<uint8_t>(th + (n - first) % (0x100u - th));
+						}
+						break;
+					}
+				default:
+					break;
 				}
 			}
 		}
+		timersSchedule();
+	}
+
+	void Cpu::timersSchedule()
+	{
+		// from registers that are counted up to m_timerSync
+		const uint8_t tmod = sfr(TMOD), tcon = sfr(TCON);
+		uint64_t counts = ~0ull;
+		for (int t = 0; t < 2; ++t)
+		{
+			if (!(tcon & (t ? 0x40 : 0x10)))
+				continue;
+			const uint32_t tl = sfr(t ? TL1 : TL0), th = sfr(t ? TH1 : TH0);
+			switch ((tmod >> (4 * t)) & 3)
+			{
+			case 0: counts = std::min<uint64_t>(counts, 0x2000u - (th << 5 | (tl & 0x1f))); break;
+			case 1: counts = std::min<uint64_t>(counts, 0x10000u - (th << 8 | tl)); break;
+			case 2: counts = std::min<uint64_t>(counts, 0x100u - tl); break;
+			default: break;
+			}
+		}
+		m_timerEvent = counts == ~0ull ? ~0ull : m_timerSync + counts;
 	}
 
 	bool Cpu::interrupts()
@@ -186,10 +250,13 @@ namespace mcs51
 
 	int Cpu::step()
 	{
+		// a running timer has overflowed: its flag has to be there for the interrupt test
+		if (m_cycles >= m_timerEvent)
+			timersSync();
+
 		if (interrupts())
 		{
 			m_cycles += 2;
-			timers(2);
 			return 2;
 		}
 
@@ -378,7 +445,6 @@ namespace mcs51
 
 		(void)pc0;
 		m_cycles += cyc;
-		timers(cyc);
 		return cyc;
 	}
 }
