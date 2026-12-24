@@ -105,6 +105,15 @@ target_link_libraries(FW4 PRIVATE
 	juce::juce_recommended_config_flags
 	juce::juce_recommended_lto_flags)
 
+# The table of local symbols is a fifth of each binary and is read by debuggers and profilers only: nothing loads
+# it when the plugin runs. The plugin's own exported symbols stay. Linux only: a Windows binary has its symbols in
+# a file of their own, and macOS is left to the tools that sign the bundle
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+	foreach(format VST3 Standalone)
+		target_link_options(FW4_${format} PRIVATE $<$<CONFIG:Release>:LINKER:--strip-all>)
+	endforeach()
+endif()
+
 # offline test of the processor (not part of the plugin)
 add_executable(fw4test EXCLUDE_FROM_ALL test/main.cpp)
 target_link_libraries(fw4test PRIVATE FW4 juce::juce_recommended_config_flags)

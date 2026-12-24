@@ -569,3 +569,55 @@ tables keep a list of their blocks, and there are three times as many. On macOS 
 tables in blocks at all, so nothing changes there. Renders the same, clocks included; `fw4test` passes; the patch
 file applies to a clean dsp56300.
 
+Looked at without a change, after 13 and 14: what the emulator's `mlock` costs on a default system. One binary, the
+limit for locked memory at 8 MB (the default here) against 0 (`ulimit -l 0`, no lock succeeds), 5 runs each:
+
+| | limit 8 MB | limit 0 |
+|---|---|---|
+| resident memory, one pedal | 22 592 KiB | 14 396 KiB, −36.3 % |
+| peak resident memory | 32 452 KiB | 24 316 KiB, −25.1 % |
+| CPU from a new instance to sound, quiet | 77.49 ms | 72.20 ms, −6.8 % |
+| CPU of a project load, quiet | 74.56 ms | 70.19 ms, −5.9 % |
+| quiet ms/s, all | 54.84 | 54.64, −0.36 % (cycles +0.06 %) |
+| worst block, quiet | 900 µs | 897 µs |
+
+The one area that fits the limit, the first 8 MB of X memory, is populated in full when a pedal is made: 8 MB and
+5 ms a pedal, and nothing gained that the benchmark sees, since all other areas run unlocked anyway. Not changed:
+locking is the emulator's decision, it works in full where the limit is raised (and on macOS, where there is
+none by default), and what it is worth there cannot be measured here. Reported instead.
+
+Profile after 13 and 14, audio thread: the loop around the DSP 24.4 %, the DSP's code 24.1 %, peripherals and
+interrupts 15.4 %, the 8051 10.8 %, trampoline 6.1 %, coupling of the 8051 4.9 %, JIT mode checks 4.8 %, the
+plugin 3.3 %. The threads that start a pedal: the same functions in the same order (`stepDsp` 27 %, the 8051 14 %,
+peripherals), the JIT's compiling under 5 %: a start is 1.35 s of the pedal's own time (the plugin's script of
+switch and knob moves) plus 0.15 s to settle, emulated at the speed of everything else. It gets faster with the
+emulation, or with a shorter script, which is the plugin's behaviour and not touched.
+
+The peripherals' devices only when due, looked at again for an exact version, and closed. Of the five devices
+only the ESAI's clock has work to do in the pedals, twice a frame, and it is the one that cannot be skipped: it
+converts its delay from cycles to instructions with a ratio measured since its last call
+(`EsxiClock::instructionsForCycles`), so calling it less often changes what it returns, even if the fixed renders
+did not show it in the rough version. The other four, all idle, are what could be skipped safely: under 1.5 % of
+the instructions, below what counts since 14.
+
+### 15. The Linux binaries without their table of local symbols: kept, for the size
+
+What the binaries are made of (VST3, 8.2 MB): code 5.0 MB (JUCE 60 %, the HarfBuzz inside it 12 %, the emulator
+15 %, asmjit 3 %, the plugin's own code 3 %), symbol table and its strings 1.5 MB, constants 0.5 MB, unwind tables
+0.5 MB, relocations 0.3 MB. The symbol table is not loaded when the plugin runs. Now the VST3 and the Standalone
+are linked with `--strip-all` on Linux (the exported symbols stay, a host finds `GetPluginFactory` as before).
+
+| | before | after |
+|---|---|---|
+| VST3 `Box4.so` | 8 204 160 B | 6 724 136 B, **−18.0 %** |
+| Standalone `Box4` | 8 603 472 B | 7 000 280 B, **−18.6 %** |
+| `dlopen` of the same library with and without the table, 41 times by turns | 2.64 ms | 2.61 ms |
+
+The benchmark's library is the same to the byte, so nothing else can have changed; `fw4test` passes. The price:
+a debugger or profiler shows addresses instead of function names in a released binary. If that matters more than
+1.5 MB, this commit is the one to drop.
+
+Not tried for size: compiling JUCE for size (`-Os`) could take another 10 to 15 %, but it would also be the code
+of the plugin's wrapper on the audio thread, and a build flag per compiler that cannot be checked here on Windows
+and macOS.
+
