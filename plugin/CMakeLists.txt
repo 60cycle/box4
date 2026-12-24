@@ -105,6 +105,17 @@ target_link_libraries(FW4 PRIVATE
 	juce::juce_recommended_config_flags
 	juce::juce_recommended_lto_flags)
 
+# JUCE's drawing and its widgets are half of the code in the binaries, and none of it runs on the audio thread (the
+# editor is a web view): they are built for size. Linux only, where it was measured
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+	file(GLOB FW4_GUI_SOURCES
+		${THIRD_PARTY}/JUCE8/modules/juce_graphics/juce_graphics*.cpp
+		${THIRD_PARTY}/JUCE8/modules/juce_graphics/juce_graphics*.c
+		${THIRD_PARTY}/JUCE8/modules/juce_gui_basics/juce_gui_basics*.cpp
+		${THIRD_PARTY}/JUCE8/modules/juce_gui_extra/juce_gui_extra*.cpp)
+	set_source_files_properties(${FW4_GUI_SOURCES} PROPERTIES COMPILE_OPTIONS "-Os")
+endif()
+
 # The table of local symbols is a fifth of each binary and is read by debuggers and profilers only: nothing loads
 # it when the plugin runs. The plugin's own exported symbols stay. Linux only: a Windows binary has its symbols in
 # a file of their own, and macOS is left to the tools that sign the bundle

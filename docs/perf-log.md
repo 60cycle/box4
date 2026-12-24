@@ -621,3 +621,32 @@ Not tried for size: compiling JUCE for size (`-Os`) could take another 10 to 15 
 of the plugin's wrapper on the audio thread, and a build flag per compiler that cannot be checked here on Windows
 and macOS.
 
+### 16. JUCE's drawing and widgets built for size on Linux: kept, for the size
+
+After 15 the binaries are code for three quarters, and most of that code is JUCE's software renderer, its text
+shaping (HarfBuzz), image codecs and widgets, built with `-O3`. None of it runs on the audio thread, and the
+editor is a web view. `juce_graphics`, `juce_gui_basics` and `juce_gui_extra` are now compiled with `-Os`
+(Linux only, where it could be measured). Expected: 10 to 15 % smaller, nothing else.
+
+| against 15 (13 for the times) | before | after |
+|---|---|---|
+| VST3 `Box4.so` | 6 724 136 B | 5 032 616 B, **−25.2 %** |
+| Standalone `Box4` | 7 000 280 B | 5 333 304 B, **−23.8 %** |
+| code in the VST3 (`.text`) | 5 042 498 B | 3 373 954 B |
+| `dlopen`, 41 times by turns | 1.90 ms | 1.88 ms |
+| instructions | 734.93 M/s | 734.74 M/s, −0.03 % |
+| quiet ms/s, all | 54.63 | 53.41, −2.23 % |
+| quiet cycles, all | 261.39 M/s | 256.08 M/s, −2.03 % |
+| worst block, quiet | 898 µs | 895 µs |
+| resident memory, one pedal | 22 588 KiB | 22 588 KiB |
+| CPU from a new instance to sound, quiet | 77.65 ms | 75.41 ms, −2.9 % |
+
+A quarter smaller. The 2 % in time are not a gain of this change: the instructions are the same, the code that
+runs was not touched, it only lies elsewhere in a binary that is 1.7 MB shorter. It is the other side of what 14
+showed, and it says that the place of the code is worth 2 % rather than 1.2 %. So the rule of 14 is tightened: a
+change in time with the same instruction count is the place of the code, whatever its size, unless it shows in
+more than one placement.
+
+Renders the same, clocks included; `fw4test` passes; `fw4host` (the project's host test, off-screen under Xvfb
+and with a scratch home) scans the new VST3, runs it for 3 s, opens its editor at 921x513 and unloads it.
+
