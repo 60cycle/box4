@@ -3,6 +3,16 @@
 What changed for people who use Box4, newest first. Each release has one section, `## <version> (<date>)`;
 its text becomes the release notes.
 
+## 0.5.1 (2026-12-25)
+
+- Much lower CPU use. Measured on Linux (Ryzen 7 7700X, 48 kHz, blocks of 64 samples), a playing pedal takes 5 % of one processor core instead of 10 %, and the heaviest moment, when the pedal loads another model, takes 0.9 ms instead of 5.1 ms. On Windows the gain is smaller: in a test in a virtual machine the pedals took about 30 % less processor time. macOS has the same changes, but was not measured.
+- Less memory: about 42 MB less for each pedal.
+- Pedals start faster: starting one, in a new instance or when a project loads, takes about 40 % less processor time.
+- The Linux download is smaller: 4.4 MB instead of 6.8 MB.
+- Windows: a host that quits with Box4 still loaded now really ends. Before, its process could stay behind for ever; the standalone app was not affected.
+- Nothing changes in the sound: on Linux and on Windows the test renders are the same as in 0.5.0, bit for bit.
+- Your projects and stored presets load and play as before.
+
 ## 0.5.0 (2026-12-21)
 
 - New: an expression pedal. The treadle beside the pedal rocks from heel to toe. Switched to **Plugged in**, every knob has a heel-down and a toe-down setting and the pedal blends between them, as on the hardware. Its position is a parameter, so the host can automate it.
