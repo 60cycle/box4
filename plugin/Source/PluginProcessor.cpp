@@ -37,8 +37,8 @@ Fw4Processor::Fw4Processor()
 	midiMap();	// read from the settings file here, never by the audio thread
 	// a new instance starts with the unit used last, or the first one installed, and with every unit as it was
 	// left, by whichever instance changed it last. A state the host restores then takes the place of all this
-	setMemory([](const juce::String& _key) { return settings().getValue(_key); });
-	const int last = settings().getIntValue("unit", -1);
+	setMemory([](const juce::String& _key) { return settings()->getValue(_key); });
+	const int last = settings()->getIntValue("unit", -1);
 	if (!(last >= 0 && last < 3 && startUnit(static_cast<dl4::Product>(last), false)))
 		for (int u = 0; u < 3; ++u)
 			if (startUnit(static_cast<dl4::Product>(u), false))
@@ -60,47 +60,46 @@ Fw4Processor::~Fw4Processor()
 	if (m_unit)
 		copyMemory(*m_unit);
 	keepMemory();
-	settings().saveIfNeeded();
+	settings()->saveIfNeeded();
 	m_unit.reset();
 	m_old.reset();
 	delete m_ready.exchange(nullptr);
 	collectRetired();
 }
 
-juce::PropertiesFile& Fw4Processor::settings()
+// next to the ROM library. Changes are written a few seconds after the last one
+Fw4Processor::Settings::Settings()
+	: juce::PropertiesFile(g_settingsFile != juce::File() ? g_settingsFile : RomLibrary::folder().getSiblingFile("Box4.settings"),
+		juce::PropertiesFile::Options{})
 {
-	// next to the ROM library. Changes are written a few seconds after the last one
-	static juce::PropertiesFile file(g_settingsFile != juce::File() ? g_settingsFile : RomLibrary::folder().getSiblingFile("Box4.settings"),
-		juce::PropertiesFile::Options{});
-	return file;
 }
 
 bool Fw4Processor::modelKnobNames()
 {
-	return settings().getBoolValue("modelKnobNames", true);
+	return settings()->getBoolValue("modelKnobNames", true);
 }
 
 void Fw4Processor::setModelKnobNames(const bool _on)
 {
-	settings().setValue("modelKnobNames", _on);
-	settings().saveIfNeeded();
+	settings()->setValue("modelKnobNames", _on);
+	settings()->saveIfNeeded();
 }
 
 bool Fw4Processor::midiTipSeen()
 {
-	return settings().getBoolValue("midiTipSeen", false);
+	return settings()->getBoolValue("midiTipSeen", false);
 }
 
 void Fw4Processor::setMidiTipSeen()
 {
-	settings().setValue("midiTipSeen", true);
-	settings().saveIfNeeded();
+	settings()->setValue("midiTipSeen", true);
+	settings()->saveIfNeeded();
 }
 
 MidiMap& Fw4Processor::midiMapToChange()
 {
 	static MidiMap map;
-	static const bool read = [] { map.fromJson(settings().getValue("midi")); return true; }();
+	static const bool read = [] { map.fromJson(settings()->getValue("midi")); return true; }();
 	juce::ignoreUnused(read);
 	return map;
 }
@@ -113,15 +112,15 @@ const MidiMap& Fw4Processor::midiMap()
 void Fw4Processor::setMidiBinding(const int _target, const MidiMap::Binding& _b)
 {
 	midiMapToChange().set(_target, _b);
-	settings().setValue("midi", midiMapToChange().toJson());
-	settings().saveIfNeeded();
+	settings()->setValue("midi", midiMapToChange().toJson());
+	settings()->saveIfNeeded();
 }
 
 void Fw4Processor::resetMidiMap()
 {
 	midiMapToChange().reset();
-	settings().removeValue("midi");
-	settings().saveIfNeeded();
+	settings()->removeValue("midi");
+	settings()->saveIfNeeded();
 }
 
 int Fw4Processor::takeMidiEvents(MidiEvent* _out, const int _max)
@@ -274,8 +273,8 @@ bool Fw4Processor::startUnit(const dl4::Product _p, const bool _gesture, const b
 	}
 	m_product.store(static_cast<int>(image.product));
 	m_romStatus = juce::String(image.name);
-	settings().setValue("unit", static_cast<int>(image.product));
-	settings().saveIfNeeded();
+	settings()->setValue("unit", static_cast<int>(image.product));
+	settings()->saveIfNeeded();
 	m_bootPool.addJob([this, image = std::move(image), eeprom, toe, preset, id] { bootUnit(image, eeprom, toe, preset, id); });
 	return true;
 }
@@ -1187,8 +1186,9 @@ void Fw4Processor::keepMemory()
 	auto now = memory();
 	if (now == m_keptMemory)
 		return;
+	const auto file = settings();
 	for (const auto& [key, text] : now)
-		settings().setValue(key, text);
+		file->setValue(key, text);
 	m_keptMemory = std::move(now);
 }
 

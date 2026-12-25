@@ -148,7 +148,12 @@ private:
 		for (size_t i = r.size(); i-- > 0; _v >>= 8) r[i] = static_cast<int>(_v & 0xff);
 		return r;
 	}
-	static juce::PropertiesFile& settings();
+	// Box4.settings: one for every instance in this process, open as long as one of them lives (with none, a call
+	// opens and closes it). It must not be a static. The file is a juce::Timer, and a static is destroyed only while
+	// the process ends, when Windows has already ended JUCE's timer thread: JUCE then waits for that thread without
+	// limit, and a host that ends with the plugin still loaded never ends
+	struct Settings final : juce::PropertiesFile { Settings(); };
+	static juce::SharedResourcePointer<Settings> settings() { return {}; }
 
 	using Eeprom = std::array<uint16_t, 64>;
 	using Toe = std::array<int, NumKnobs>;		// the toe-down settings of the knobs, 0..63
@@ -234,6 +239,7 @@ private:
 	void keepMemory();						// into the settings file, when this instance changed it
 	void timerCallback() override { keepMemory(); }
 
+	juce::SharedResourcePointer<Settings> m_settings;	// keeps the settings file open, see Settings
 	juce::AudioProcessorValueTreeState m_state;
 
 	// the unit that plays and everything the audio thread does with it
