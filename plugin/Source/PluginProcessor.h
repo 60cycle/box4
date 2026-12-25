@@ -148,7 +148,7 @@ private:
 		for (size_t i = r.size(); i-- > 0; _v >>= 8) r[i] = static_cast<int>(_v & 0xff);
 		return r;
 	}
-	// Box4.settings: one for every instance in this process, open as long as one of them lives (with none, a call
+	// The settings file: one for every instance in this process, open as long as one of them lives (with none, a call
 	// opens and closes it). It must not be a static. The file is a juce::Timer, and a static is destroyed only while
 	// the process ends, when Windows has already ended JUCE's timer thread: JUCE then waits for that thread without
 	// limit, and a host that ends with the plugin still loaded never ends

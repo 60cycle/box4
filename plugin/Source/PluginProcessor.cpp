@@ -25,6 +25,33 @@ namespace
 	// every ~20 ms
 	constexpr uint64_t g_sweepStep = secondsToFrames(0.04);
 	juce::File g_settingsFile;									// see setSettingsFile
+
+	// The settings file, next to the ROM library. On Windows it is not Box4.settings: JUCE's standalone app keeps its
+	// own settings there in that very file (window, audio device, the plugin's state). Each of the two wrote only
+	// what it held itself, so what the plugin kept was gone from the file once the app had closed
+	juce::File settingsFile()
+	{
+		if (g_settingsFile != juce::File())
+			return g_settingsFile;
+#if JUCE_WINDOWS
+		return RomLibrary::folder().getSiblingFile("Box4.plugin.settings");
+#else
+		return RomLibrary::folder().getSiblingFile("Box4.settings");
+#endif
+	}
+
+	// What the plugin kept in a file it shared with the standalone app (Windows, up to 0.5.1), without the app's own
+	[[maybe_unused]] void takeOverSettings(juce::PropertiesFile& _into, const juce::File& _shared)
+	{
+		if (!_shared.existsAsFile())
+			return;
+		juce::PropertiesFile shared(_shared, juce::PropertiesFile::Options{});
+		const auto& all = shared.getAllProperties();
+		for (const auto& key : all.getAllKeys())
+			if (key == "unit" || key == "midi" || key == "midiTipSeen" || key == "modelKnobNames" || key.startsWith("panel_")
+				|| key.startsWith("preset_") || key.startsWith("eeprom_") || key.startsWith("toe_"))
+				_into.setValue(key, all[key]);
+	}
 }
 
 Fw4Processor::Fw4Processor()
@@ -67,11 +94,18 @@ Fw4Processor::~Fw4Processor()
 	collectRetired();
 }
 
-// next to the ROM library. Changes are written a few seconds after the last one
+// Changes are written a few seconds after the last one
 Fw4Processor::Settings::Settings()
-	: juce::PropertiesFile(g_settingsFile != juce::File() ? g_settingsFile : RomLibrary::folder().getSiblingFile("Box4.settings"),
-		juce::PropertiesFile::Options{})
+	: juce::PropertiesFile(settingsFile(), juce::PropertiesFile::Options{})
 {
+#if JUCE_WINDOWS
+	// the first time, start from what an earlier version kept in the shared file
+	if (g_settingsFile == juce::File() && !getFile().existsAsFile())
+	{
+		takeOverSettings(*this, RomLibrary::folder().getSiblingFile("Box4.settings"));
+		save();
+	}
+#endif
 }
 
 bool Fw4Processor::modelKnobNames()

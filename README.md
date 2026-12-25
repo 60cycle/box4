@@ -73,7 +73,7 @@ Each pedal keeps its own settings. When you switch to another pedal and back, th
 
 A project saves all of this for the three pedals, and which one is chosen. It never contains the firmware.
 
-The plugin also remembers how you left the pedals when no project restores them: a new instance, or the standalone app after a restart, starts with the pedal you used last and all three as they were. This is kept in `Box4.settings`, in the folder that holds `roms`.
+The plugin also remembers how you left the pedals when no project restores them: a new instance, or the standalone app after a restart, starts with the pedal you used last and all three as they were. This is kept in `Box4.settings` (on Windows `Box4.plugin.settings`), in the folder that holds `roms`.
 
 ## Expression pedal
 
@@ -102,7 +102,7 @@ Out of the box, on any MIDI channel:
 - **Right-click** a switch, a knob or the treadle for the rest: **Learn MIDI…**, then press the switch or move the control on your MIDI device (Esc cancels). **Forget MIDI** takes it away; **All MIDI back to the defaults** restores the table above.
 - **Expression pedal range:** not every MIDI pedal sends all of 0 to 127. Right-click the treadle, choose **Learn MIDI pedal and its range…**, then rock your pedal from heel to toe and back and hold it still; Box4 takes the controller it sends and the lowest and highest values as heel and toe (Enter ends it at once). **Invert** is for a pedal that sends its highest value at heel; **Full range** forgets a learned range. Knobs have **Invert** too.
 - A switch's CC is held down while the value is 64 or more and lets go below that, as your foot on the pedal's own switch, so holding it 3 seconds stores a preset. Some foot controllers send one message per press, or on and off on alternate presses: for those, tick **Latching switch** in the menu, and every message is one press. Learning a switch sets this for you: press and let go, and Box4 sees which kind it is.
-- The MIDI settings are the same for every instance and project, and are kept in `Box4.settings`.
+- The MIDI settings are the same for every instance and project, and are kept in the same settings file.
 
 ## Getting the firmware image (from your own pedal)
 
