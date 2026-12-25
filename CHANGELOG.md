@@ -3,6 +3,12 @@
 What changed for people who use Box4, newest first. Each release has one section, `## <version> (<date>)`;
 its text becomes the release notes.
 
+## 0.5.2 (2026-12-25)
+
+- Windows, standalone app: your MIDI map, the answered MIDI tip, the knob names and how you left the pedals are now still there after a restart. Before, they were lost when the app closed.
+- On Windows the plugin now keeps these settings in `Box4.plugin.settings`, next to `Box4.settings`. What it had kept before is taken over.
+- Nothing changes on Linux and macOS, and nothing in the sound.
+
 ## 0.5.1 (2026-12-25)
 
 - Much lower CPU use. Measured on Linux (Ryzen 7 7700X, 48 kHz, blocks of 64 samples), a playing pedal takes 5 % of one processor core instead of 10 %, and the heaviest moment, when the pedal loads another model, takes 0.9 ms instead of 5.1 ms. On Windows the gain is smaller: in a test in a virtual machine the pedals took about 30 % less processor time. macOS has the same changes, but was not measured.
