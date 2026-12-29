@@ -3,6 +3,13 @@
 What changed for people who use Box4, newest first. Each release has one section, `## <version> (<date>)`;
 its text becomes the release notes.
 
+## 0.5.3 (2026-12-29)
+
+- Lower CPU use, measured on Linux: a playing DL4 takes about 11 % less than in 0.5.2, an MM4 or FM4 about 4 % less.
+- Each pedal takes about 3 MB less memory and starts a little faster.
+- Nothing changes in the sound: on Linux the test renders are the same as in 0.5.2, bit for bit.
+- Your projects and stored presets load and play as before.
+
 ## 0.5.2 (2026-12-25)
 
 - Windows, standalone app: your MIDI map, the answered MIDI tip, the knob names and how you left the pedals are now still there after a restart. Before, they were lost when the app closed.
