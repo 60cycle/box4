@@ -777,3 +777,23 @@ The worst block (862 µs) is the one in which a model change makes the JIT build
 asmjit, in user time. A start of a pedal (74 ms) is 1.5 s of the pedal's own time, emulated at the speed above.
 Of the 15 544 KiB that a pedal adds to the process (7068 before it, 22 612 with it), 8192 are the one locked area
 and 4509 heap.
+
+## Later: the emulator patch of Echo Dock (2026-12-29, from 0f8a9c0, v0.5.2)
+
+Echo Dock (https://github.com/60cycle/echodock) runs on the same emulator and went on from this patch. Its patch file
+is taken over as it is, no code of Box4 changes. What helps here is what is on by default: 4 and 7 to 9 in
+`sim/patches/README.md`. Measured as above (`ab`, 7 runs each, `--cpu 6`):
+
+| | before | after | |
+|---|---|---|---|
+| **CPU per second of audio**, quiet | 52.34 ms | 49.00 ms | **−6.4 %** |
+| DL4 / MM4 / FM4, quiet | 55.23 / 49.71 / 52.08 ms | 49.35 / 47.66 / 49.98 ms | −10.6 / −4.1 / −4.0 % |
+| cycles, quiet | 255.5 M/s | 239.0 M/s | −6.5 % |
+| instructions | 734.7 M/s | 669.8 M/s | −8.8 % |
+| worst block, quiet | 866.7 µs | 894.0 µs | +3.2 % (cycles +6.8 %) |
+| resident memory with one pedal | 22 584 KiB | 19 488 KiB | −13.7 % |
+| load: CPU from a new instance to sound, quiet | 73.1 ms | 68.6 ms | −6.2 % |
+
+Renders the same, except the `-clocks` lines of the DL4 and the MM4 (the instruction count the emulation stops at);
+`fw4test` passes. The worst block, a model change in which the JIT builds a model's code again, got a little longer.
+It is kept on the average.

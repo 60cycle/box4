@@ -32,14 +32,18 @@ index 50a01bc..94c75d0 100644
  		setCallback({});
  
 diff --git a/source/dsp56kEmu/dma.cpp b/source/dsp56kEmu/dma.cpp
-index de5b522..a8ff858 100644
+index de5b522..5451d07 100644
 --- a/source/dsp56kEmu/dma.cpp
 +++ b/source/dsp56kEmu/dma.cpp
-@@ -142,7 +142,24 @@ namespace dsp56k
+@@ -141,9 +141,29 @@ namespace dsp56k
+ 
  	void DmaChannel::setDCR(const TWord _controlRegister)
  	{
- 		if(m_dcr == _controlRegister)
--			return;
+-		if(m_dcr == _controlRegister)
++		if(repeatSingleWord(_controlRegister))
+ 			return;
+ 
++		if(m_dcr == _controlRegister)
 +		{
 +			// A DE triggered transfer is done two core cycles per word after it starts. Firmware that starts the next one
 +			// by writing the same DCR again (the Line 6 DL4 moves one delay line word per write, inside a long interrupt
@@ -58,9 +62,262 @@ index de5b522..a8ff858 100644
 +			if(m_dcr == _controlRegister)
 +				return;	// a mode that keeps DE set
 +		}
- 
++
  		// Re-configuration: drop any previous trigger registration and clear the armed flag
  		// so arm() can re-initialize the working counters with the new DCR settings.
+ 		m_dma.removeTriggerTarget(this);
+@@ -157,6 +177,65 @@ namespace dsp56k
+ 		arm();
+ 	}
+ 
++	/*	Firmware that moves its delay line word by word (Line 6 DL4 and Echo Park) starts the same DE triggered transfer
++		several times per sample: one word, no address updates, between X and Y. The channel is set up for it since the
++		first one, so all there is to do is to move the word and to start the delay again. Returns false if it is not such
++		a transfer or if there is more to it, setDCR then goes the whole way
++	*/
++	bool DmaChannel::repeatSingleWord(const TWord _controlRegister)
++	{
++		constexpr TWord mask = (1 << De) | (7 << Dtm0) | (1 << D3d) | (0x3f << Dam0) | (1 << Dds1) | (1 << Dss1);
++		constexpr TWord mode = (1 << De) | (3 << Dtm0) | (0x24 << Dam0);
++
++		if((_controlRegister & mask) != mode || (m_dcr | (1 << De)) != _controlRegister || !m_armed || m_dco != 0)
++			return false;
++
++		// the previous transfer ends here if it is still pending. Nothing is left of that unless somebody waits for it
++		const auto pending = m_pendingTransfer > 0;
++		const auto endIsSeen = bitvalue(m_dcr, Die) || m_dma.hasTrigger(getDoneRequest());
++
++		if(pending && (!m_dataTransferred || endIsSeen))
++			return false;
++
++		auto& dsp = m_peripherals.getDSP();
++
++		if(dsp.isPeripheralAddress(std::max(m_dsr, m_ddr)) || dsp.getExternalBusDevice())
++			return false;
++
++		const auto* src = dsp.memory().getWordPtr(bitvalue(m_dcr, Dss0) ? MemArea_Y : MemArea_X, m_dsr);
++		auto* dst = dsp.memory().getWordPtr(bitvalue(m_dcr, Dds0) ? MemArea_Y : MemArea_X, m_ddr);
++
++		if(!src || !dst)
++			return false;
++
++		*dst = *src & 0xffffff;
++
++		if(m_dma.hasInstantWords() && !endIsSeen)
++		{
++			m_dcr = _controlRegister & ~(1 << De);
++
++			if(pending)
++			{
++				m_pendingTransfer = 0;
++				m_dma.clearActiveChannel();
++			}
++			return true;
++		}
++
++		m_dcr = _controlRegister;
++		m_dataTransferred = true;
++		m_dma.setActiveChannel(m_index);
++		startDelay(2);
++		return true;
++	}
++
++	void DmaChannel::startDelay(const int32_t _instructions)
++	{
++		m_pendingTransfer = _instructions;
++		m_lastClock = m_peripherals.getDSP().getInstructionCounter();
++		m_peripherals.setDelayCycles(_instructions);
++	}
++
+ 	void DmaChannel::arm()
+ 	{
+ 		// If we are already armed (registered as a request trigger target with initialized
+@@ -216,9 +295,7 @@ namespace dsp56k
+ 				: dualCounter ? (m_dcohInit + 1) * (m_dcolInit + 1)
+ 				: m_dco + 1;
+ 
+-			m_pendingTransfer = std::max(1, static_cast<int32_t>(words << 1));
+-			m_peripherals.setDelayCycles(m_pendingTransfer);
+-			m_lastClock = m_peripherals.getDSP().getInstructionCounter();
++			startDelay(std::max(1, static_cast<int32_t>(words << 1)));
+ 			return;
+ 		}
+ 
+@@ -352,6 +429,11 @@ namespace dsp56k
+ 		return static_cast<RequestSource>((m_dcr >> 11) & 0x1f);
+ 	}
+ 
++	DmaChannel::RequestSource DmaChannel::getDoneRequest() const
++	{
++		return static_cast<RequestSource>(static_cast<TWord>(RequestSource::DMAChannel0) + m_index);
++	}
++
+ 	TWord DmaChannel::getAddressMode() const
+ 	{
+ 		return (m_dcr >> 4) & 0x3f;
+@@ -868,11 +950,11 @@ namespace dsp56k
+ 			m_peripherals.getDSP().injectInterrupt(Vba_DMAchannel0 + (m_index<<1));
+ 
+ 		// the finished block is the request of every channel that waits for "transfer done from channel n"
+-		m_dma.trigger(static_cast<RequestSource>(static_cast<TWord>(RequestSource::DMAChannel0) + m_index));
++		m_dma.trigger(getDoneRequest());
+ 	}
+ 
+ 	Dma::Dma(IPeripherals& _peripherals)
+-		: m_dstr((1 << Dtd0) | (1 << Dtd1) | (1 << Dtd2) | (1 << Dtd3) | (1 << Dtd4) | (1 << Dtd5))
++		: m_dstr(DtdMask)
+ 		, m_channels({
+ 			  DmaChannel(*this, _peripherals, 0),
+ 			  DmaChannel(*this, _peripherals, 1),
+diff --git a/source/dsp56kEmu/dma.h b/source/dsp56kEmu/dma.h
+index 119caed..9ac2c71 100644
+--- a/source/dsp56kEmu/dma.h
++++ b/source/dsp56kEmu/dma.h
+@@ -114,6 +114,10 @@ namespace dsp56k
+ 		void setDCO(TWord _count);
+ 		void setDCR(TWord _controlRegister);
+ 
++		// Only the first write of the two address registers ever does more than store the value, see setDSR and setDDR
++		TWord* getDSRForWrite() { return m_dsrWritten ? &m_dsr : nullptr; }
++		TWord* getDDRForWrite() { return m_ddrWritten ? &m_ddr : nullptr; }
++
+ 		const TWord& getDSR() const;
+ 		const TWord& getDDR() const;
+ 		const TWord& getDCO() const;
+@@ -130,6 +134,7 @@ namespace dsp56k
+ 		TransferMode getTransferMode() const;
+ 		TWord getPriority() const;
+ 		RequestSource getRequestSource() const;
++		RequestSource getDoneRequest() const;		// the request that the end of a transfer of this channel is
+ 		TWord getAddressMode() const;
+ 		EMemArea getSourceSpace() const;
+ 		EMemArea getDestinationSpace() const;
+@@ -151,6 +156,8 @@ namespace dsp56k
+ 
+ 	private:
+ 		void arm();
++		bool repeatSingleWord(TWord _controlRegister);
++		void startDelay(int32_t _instructions);		// until the end of a DE triggered transfer
+ 
+ 		void memCopy(EMemArea _dstArea, TWord _dstAddr, EMemArea _srcArea, TWord _srcAddr, TWord _count) const;
+ 		void memFill(EMemArea _dstArea, TWord _dstAddr, EMemArea _srcArea, TWord _srcAddr, TWord _count) const;
+@@ -203,6 +210,8 @@ namespace dsp56k
+ 			Dact,									// DMA Active
+ 			Dch0, Dch1, Dch2,						// DMA Active Channel
+ 
++			// Never clear: the data of a DE triggered transfer moves as soon as it starts, and the end of others is not modelled
++			DtdMask = (1<<Dtd0) | (1<<Dtd1) | (1<<Dtd2) | (1<<Dtd3) | (1<<Dtd4) | (1<<Dtd5),
+ 			DchMask = (1<<Dch0) | (1<<Dch1) | (1<<Dch2)
+ 		};
+ 
+@@ -221,11 +230,26 @@ namespace dsp56k
+ 		void setDCO(const TWord _channel, const TWord _count) { m_channels[_channel].setDCO(_count); }
+ 		void setDCR(const TWord _channel, const TWord _controlRegister) { m_channels[_channel].setDCR(_controlRegister); }
+ 
++		TWord* getDSRForWrite(const TWord _channel) { return m_channels[_channel].getDSRForWrite(); }
++		TWord* getDDRForWrite(const TWord _channel) { return m_channels[_channel].getDDRForWrite(); }
++
+ 		const TWord& getDSR(const TWord _channel) const { return m_channels[_channel].getDSR(); }
+ 		const TWord& getDDR(const TWord _channel) const { return m_channels[_channel].getDDR(); }
+ 		const TWord& getDCO(const TWord _channel) const { return m_channels[_channel].getDCO(); }
+ 		const TWord& getDCR(const TWord _channel) const { return m_channels[_channel].getDCR(); }
+ 
++		/*	A DE triggered transfer takes two instructions per word: DE and DACT are set until then, and the peripherals run to
++			clear them. With this, a single word that is moved again and again (see DmaChannel::repeatSingleWord) is done at
++			once. A transfer that raises an interrupt or that another channel waits for still takes its time.
++			On a 56362 the JIT also leaves out the waits for a channel (jclr #0..5,x:M_DSTR,*). They never wait, but what is
++			due is done there: a channel that is chained to the first one, an interrupt. Without them that comes at the end
++			of the block.
++			Only for a host that knows that its program looks at neither DE nor DACT and only waits for channels that it
++			starts by DE. To be set before the program runs, as blocks that are there already stay as they are
++		*/
++		void setInstantWords(const bool _instant) { m_instantWords = _instant; }
++		bool hasInstantWords() const { return m_instantWords; }
++
+ 		uint32_t exec() noexcept;
+ 		void setActiveChannel(TWord _channel);
+ 		void clearActiveChannel();
+@@ -238,6 +262,7 @@ namespace dsp56k
+ 
+ 	private:
+ 		TWord m_dstr;
++		bool m_instantWords = false;
+ 		std::array<DmaChannel, 6> m_channels;
+ 		std::array<TWord, 4> m_dor{};
+ 		std::array<ChannelList, static_cast<uint32_t>(DmaChannel::RequestSource::Count)> m_requestTargets;
+diff --git a/source/dsp56kEmu/dsp.cpp b/source/dsp56kEmu/dsp.cpp
+index 48d1cbc..1192489 100644
+--- a/source/dsp56kEmu/dsp.cpp
++++ b/source/dsp56kEmu/dsp.cpp
+@@ -99,7 +99,9 @@ namespace dsp56k
+ 		perif[0]->setSymbols(m_disasm);
+ 		perif[1]->setSymbols(m_disasm);
+ 
+-		clearOpcodeCache();
++		// 48 bytes per word of P. With the JIT, only a call of the interpreter needs it, see execOp
++		if constexpr(!g_useJIT)
++			clearOpcodeCache();
+ 
+ 		resetHW();
+ 	}
+@@ -219,7 +221,7 @@ namespace dsp56k
+ 			}
+ 			else
+ 			{
+-				m_jit.checkModeChange();
++				m_jit.checkModeChangeSR();
+ 			}
+ 		}
+ 		else
+@@ -324,6 +326,12 @@ namespace dsp56k
+ 
+ 	void DSP::execOp(const TWord op)
+ 	{
++		if constexpr(g_useJIT)
++		{
++			if(m_opcodeCache.empty())
++				clearOpcodeCache();
++		}
++
+ 		getASM(op, m_opWordB);
+ 
+ 		m_currentOpLen = 1;
+@@ -1153,7 +1161,7 @@ namespace dsp56k
+ 
+ 		const auto res = mem.set(MemArea_P, _offset, _value);
+ 
+-		if (_offset < m_opcodeCache.size() && oldValue != _value)
++		if (_offset < mem.sizeP() && oldValue != _value)
+ 		{
+ 			notifyProgramMemWrite(_offset);
+ 			m_jit.notifyProgramMemWrite(_offset);
+@@ -1181,10 +1189,11 @@ namespace dsp56k
+ 		mem.forEachAlias(_offset, [this](const TWord _addr)
+ 		{
+ 			// the cache covers internal P only. memWriteP checks before it calls, a write the JIT reports does not
+-			if(_addr >= m_opcodeCache.size())
++			if(_addr >= mem.sizeP())
+ 				return;
+ 
+-			m_opcodeCache[_addr].op = &DSP::op_ResolveCache;
++			if(!m_opcodeCache.empty())
++				m_opcodeCache[_addr].op = &DSP::op_ResolveCache;
+ 			if constexpr(!g_useJIT)
+ 				m_opcodeCycleCache[_addr] = 0;
+ 
+diff --git a/source/dsp56kEmu/dsp.h b/source/dsp56kEmu/dsp.h
+index 0e2665d..5dede22 100644
+--- a/source/dsp56kEmu/dsp.h
++++ b/source/dsp56kEmu/dsp.h
+@@ -373,7 +373,7 @@ namespace dsp56k
+ 			}
+ 		}
+ 		
+-		ProcessingMode getProcessingMode() const		{return m_processingMode;}
++		const ProcessingMode& getProcessingMode() const	{return m_processingMode;}
+ 
+ 		Jit&			getJit							() { return m_jit; }
+ 		const Jit&		getJit							() const { return m_jit; }
 diff --git a/source/dsp56kEmu/esai.cpp b/source/dsp56kEmu/esai.cpp
 index 2c15c44..c095684 100644
 --- a/source/dsp56kEmu/esai.cpp
@@ -102,10 +359,51 @@ index 480ed87..0f1e954 100644
  		virtual void execRX() = 0;
  
 diff --git a/source/dsp56kEmu/jit.cpp b/source/dsp56kEmu/jit.cpp
-index 4f84aa5..c10ef31 100644
+index 4f84aa5..7c0e34b 100644
 --- a/source/dsp56kEmu/jit.cpp
 +++ b/source/dsp56kEmu/jit.cpp
-@@ -446,9 +446,53 @@ namespace dsp56k
+@@ -100,9 +100,15 @@ namespace dsp56k
+ 		Jit::toJitPtr(_jit)->runCheckPMemWrite(_pc);
+ 	}
+ 
+-	void funcRunCheckModeChange(JitDspPtr* _jit, const TWord _pc) noexcept
++	// what a block that may change the mode jumps to at its end, see JitBlock::jumpToModeCheck
++	void funcCheckModeChange(JitDspPtr* _jit) noexcept
+ 	{
+-		Jit::toJitPtr(_jit)->runCheckModeChange(_pc);
++		Jit::toJitPtr(_jit)->checkModeChange();
++	}
++
++	void funcCheckModeChangeSR(JitDspPtr* _jit) noexcept
++	{
++		Jit::toJitPtr(_jit)->checkModeChangeSR();
+ 	}
+ 
+ 	void funcRunCheckPMemWriteAndModeChange(JitDspPtr* _jit, const TWord _pc) noexcept
+@@ -297,12 +303,6 @@ namespace dsp56k
+ 		checkModeChange();
+ 	}
+ 
+-	void Jit::runCheckModeChange(const TWord _pc) noexcept
+-	{
+-		run(_pc);
+-		checkModeChange();
+-	}
+-
+ 	void Jit::runCheckLoopEnd(const TWord _pc) noexcept
+ 	{
+ 		run(_pc);
+@@ -341,9 +341,6 @@ namespace dsp56k
+ 		if(i.hasFlag(JitBlockInfo::Flags::WritesLA) || i.hasFlag(JitBlockInfo::Flags::LoopEndMoved))
+ 			return &funcRunCheckLoopEnd;
+ 
+-		if(i.hasFlag(JitBlockInfo::Flags::ModeChange))
+-			return &funcRunCheckModeChange;
+-
+ 		if constexpr(g_traceOps)
+ 		{
+ 			if(e.block->getFunc())
+@@ -446,9 +443,53 @@ namespace dsp56k
  
  	void Jit::checkModeChange() noexcept
  	{
@@ -160,8 +458,23 @@ index 4f84aa5..c10ef31 100644
  
  		if(m_currentChain && m_currentChain->getMode() == mode)
  			return;
+@@ -471,6 +512,14 @@ namespace dsp56k
+ 		m_dsp.setJitEntries(m_currentChain->getFuncs().data());
+ 	}
+ 
++	void Jit::checkModeChangeSR() noexcept
++	{
++		const auto& mode = m_currentChain->getMode();
++
++		if(mode != mode.withSR(m_dsp.regs().sr.toWord()))
++			checkModeChange();
++	}
++
+ 	void Jit::onDebuggerAttached(DebuggerInterface& _debugger) const
+ 	{
+ 		for (auto& it : m_chains)
 diff --git a/source/dsp56kEmu/jit.h b/source/dsp56kEmu/jit.h
-index 5dc2773..952887b 100644
+index 5dc2773..6c10b25 100644
 --- a/source/dsp56kEmu/jit.h
 +++ b/source/dsp56kEmu/jit.h
 @@ -1,5 +1,6 @@
@@ -171,7 +484,27 @@ index 5dc2773..952887b 100644
  #include <memory>
  
  #include "types.h"
-@@ -122,6 +123,18 @@ namespace dsp56k
+@@ -54,7 +55,6 @@ namespace dsp56k
+ 		void run(TWord _pc) noexcept;
+ 		void runCheckPMemWrite(TWord _pc) noexcept;
+ 		void runCheckPMemWriteAndModeChange(TWord _pc) noexcept;
+-		void runCheckModeChange(TWord _pc) noexcept;
+ 		void runCheckLoopEnd(TWord _pc) noexcept;
+ 
+ 		const JitConfig& getConfig() const { return m_config; }
+@@ -88,6 +88,11 @@ namespace dsp56k
+ 		void destroyToRecreate(TWord _pc);
+ 
+ 		void checkModeChange() noexcept;
++
++		/*	The same check after code that wrote the SR and no M register, as every interrupt and every RTI does. The mode of
++			the current chain then holds the M registers already, and what is left to compare are a few bits of the SR
++		*/
++		void checkModeChangeSR() noexcept;
+ 		void checkLoopEnd() noexcept;
+ 
+ 		void onDebuggerAttached(DebuggerInterface& _debugger) const;
+@@ -122,6 +127,18 @@ namespace dsp56k
  		std::unordered_map<JitDspMode, std::unique_ptr<JitBlockChain>, DspModeHash> m_chains;
  		JitBlockChain* m_currentChain = nullptr;
  
@@ -190,6 +523,256 @@ index 5dc2773..952887b 100644
  		std::vector<TJitFunc> m_jitFuncs;
  		std::set<TWord> m_volatileP;
  		std::map<TWord, TWord> m_loops;
+diff --git a/source/dsp56kEmu/jitblock.cpp b/source/dsp56kEmu/jitblock.cpp
+index 275e36e..9ec65e6 100644
+--- a/source/dsp56kEmu/jitblock.cpp
++++ b/source/dsp56kEmu/jitblock.cpp
+@@ -11,6 +11,9 @@
+ 
+ namespace dsp56k
+ {
++	void funcCheckModeChange(JitDspPtr* _jit) noexcept;
++	void funcCheckModeChangeSR(JitDspPtr* _jit) noexcept;
++
+ 	JitBlock::JitBlock(JitEmitter& _a, DSP& _dsp, JitRuntimeData& _runtimeData, JitConfig&& _config)
+ 	: m_runtimeData(_runtimeData)
+ 	, m_asm(_a)
+@@ -107,7 +110,7 @@ namespace dsp56k
+ 
+ 		if(_loopStarts.find(_pc - 2) != _loopStarts.end())
+ 		{
+-			assert(_pc == hiword(_dsp.regs().ss[_dsp.ssIndex()]).toWord());
++			// The loop need not run now: code can jump here without the DO, as Echo Park does at P:$1EA
+ 			_info.addFlag(JitBlockInfo::Flags::IsLoopBodyBegin);
+ 
+ 			// the DO sits immediately in front of the body, which is what the lookup above assumes
+@@ -210,6 +213,9 @@ namespace dsp56k
+ 				auto repRead = RegisterMask::None;
+ 				Opcodes::getRegisters(repWritten, repRead, repA, repInstA, repInstB);
+ 
++				if(readsCCR(repInstA, repRead) || readsCCR(repInstB, repRead))
++					_info.addFlag(JitBlockInfo::Flags::ReadsCCR);
++
+ 				written |= repWritten;
+ 				read |= repRead;
+ 
+@@ -217,6 +223,9 @@ namespace dsp56k
+ 				repeatedCycles = calcCycles(repInstA, repInstB, pcRepeated, repA, _dsp.memory().getBridgedMemoryAddress(), 1);
+ 			}
+ 
++			if(readsCCR(instA, read) || readsCCR(instB, read))
++				_info.addFlag(JitBlockInfo::Flags::ReadsCCR);
++
+ 			const auto writtenM = (written & RegisterMask::M);
+ 			const auto readM = read & RegisterMask::M;
+ 
+@@ -235,6 +244,7 @@ namespace dsp56k
+ 			{
+ 				writesM |= writtenM;
+ 				_info.addFlag(JitBlockInfo::Flags::ModeChange);
++				_info.addFlag(JitBlockInfo::Flags::WritesM);
+ 			}
+ 			if(readM != RegisterMask::None)
+ 			{
+@@ -301,7 +311,7 @@ namespace dsp56k
+ 
+ 			if(!isRep)
+ 			{
+-				if(flags & OpFlagBranch)
++				if((flags & OpFlagBranch) && !JitOps::neverJumps(_dsp, instA, opA))
+ 				{
+ 					terminationReason = JitBlockInfo::TerminationReason::Branch;
+ 					_info.branchTarget = getBranchTarget(instA, opA, opB, pc);
+@@ -472,6 +482,13 @@ namespace dsp56k
+ 
+ 		uint32_t opPC = 0;
+ 
++		// see JitConfig::ccrReadAcrossBranches. A block that was cut in front of another one has the rest of the same straight
++		// line behind it, which may read what this block leaves
++		const auto* const next = info.terminationReason == JitBlockInfo::TerminationReason::ExistingCode ? _cache[pcNext].block : nullptr;
++		const auto ccrUnusedAtEnd = !m_config.ccrReadAcrossBranches && (info.endsWithBranch() ||
++			(next && next->getInfo().pc == pcNext && next->getInfo().endsWithBranch() && !next->getInfo().hasFlag(JitBlockInfo::Flags::ReadsCCR)));
++		const auto ccrUnused = ccrUnusedAtEnd && !info.hasFlag(JitBlockInfo::Flags::ReadsCCR);
++
+ 		uint32_t& ccrRead = info.ccrRead;
+ 		uint32_t& ccrWrite = info.ccrWrite;
+ 		uint32_t& ccrOverwrite = info.ccrOverwrite;
+@@ -526,6 +543,7 @@ namespace dsp56k
+ 			}
+ 
+ 			JitOps ops(*this, _rt, fastInterruptMode);
++			ops.setDisableCCRUpdates(ccrUnused);
+ 
+ 			/*	A call as the loop's last instruction: hardware retires the loop at fetch, so the
+ 				return address it pushes is already the loop start (or, on the last iteration, the
+@@ -579,6 +597,9 @@ namespace dsp56k
+ 
+ 			_rt.m_lastOpSize = ops.getOpSize();
+ 
++			// a call and a DO read all of the SR, to put it on the stack
++			assert(!ccrUnused || !ops.getCCRRead() || any(ops.getWrittenRegs(), RegisterMask::SSL));
++
+ 			ccrRead |= ops.getCCRRead();
+ 			const auto ccrW = ops.getCCRWritten();
+ 			const auto ccrO = ccrW & ~ccrRead;	// overwrites are writes that have no reads beforehand, i.e. any previous state is discarded
+@@ -662,7 +683,7 @@ namespace dsp56k
+ 			{
+ 				if ((info.terminationReason == JitBlockInfo::TerminationReason::ExistingCode || info.terminationReason == JitBlockInfo::TerminationReason::VolatileP))
+ 				{
+-					if(!isFastInterrupt && !blockFlags && !isLoopEnd)
++					if(!isFastInterrupt && !blockFlags && !isLoopEnd && !info.isCheckedAfterRun())
+ 					{
+ 						nonBranchChild = _chain->getChildBlock(&_rt, pcNext, false);
+ 						if(nonBranchChild)
+@@ -857,8 +878,10 @@ namespace dsp56k
+ 			if(child)
+ 			{
+ 				ccrOverwritten = child->getInfo().ccrOverwrite;
+-				if(nonBranchChild)
+-					ccrOverwritten &= nonBranchChild->getInfo().ccrOverwrite;
++
++				// if the other way of a branch is no child, the block returns there and any code can be next
++				if(childIsConditional)
++					ccrOverwritten &= nonBranchChild ? nonBranchChild->getInfo().ccrOverwrite : 0;
+ 			}
+ 			else if(nonBranchChild)
+ 			{
+@@ -867,6 +890,9 @@ namespace dsp56k
+ 
+ 			ccrDirty = static_cast<CCRMask>(ccrDirty & ~ccrOverwritten);
+ 
++			if(ccrUnusedAtEnd)
++				ccrDirty = CCR_None;
++
+ 			if(ccrDirty)
+ 			{
+ 				auto pl = profileBegin("ccrUpdate");
+@@ -980,6 +1006,9 @@ namespace dsp56k
+ 
+ 		profileEnd(pl);
+ 
++		// the mode is checked in place of the return, so a block that has to check it has no child
++		assert(!info.hasFlag(JitBlockInfo::Flags::ModeChange) || (!child && !nonBranchChild));
++
+ 		asmjit::Label lj;
+ 
+ 		if(child || nonBranchChild)
+@@ -1007,7 +1036,7 @@ namespace dsp56k
+ 				else
+ 				{
+ 					jumpToChild(child, JitCondCode::kZero);
+-					m_asm.ret();
++					returnOrNextBlock(info);
+ 				}
+ 			}
+ 			else
+@@ -1019,9 +1048,13 @@ namespace dsp56k
+ 		{
+ 			jumpToChild(nonBranchChild);
+ 		}
++		else if(info.hasFlag(JitBlockInfo::Flags::ModeChange) && !info.isWriteCheckedAfterRun())
++		{
++			jumpToModeCheck(info);
++		}
+ 		else
+ 		{
+-			m_asm.ret();
++			returnOrNextBlock(info);
+ 		}
+ 
+ 		profileEnd(lj);
+@@ -1045,7 +1078,8 @@ namespace dsp56k
+ 
+ 	void JitBlock::increaseCycleCount(const asmjit::Operand& _count)
+ 	{
+-		increaseUint64(_count, m_dsp.getCycles());
++		if(m_config.countCycles)
++			increaseUint64(_count, m_dsp.getCycles());
+ 	}
+ 
+ 	void JitBlock::increaseUint64(const asmjit::Operand& _count, const uint64_t& _target)
+@@ -1183,6 +1217,67 @@ namespace dsp56k
+ 		}
+ 	}
+ 
++	// The check runs in place of the return and returns to where the block would have
++	void JitBlock::jumpToModeCheck(const JitBlockInfo& _info) const
++	{
++		const auto* func = asmjit::func_as_ptr(_info.hasFlag(JitBlockInfo::Flags::WritesM) ? &funcCheckModeChange : &funcCheckModeChangeSR);
++
++		const auto temp = r64(g_funcArgGPs[1]);
++
++		m_asm.mov(r64(g_funcArgGPs[0]), regDspPtr);
++		m_asm.mov(temp, asmjit::Imm(func));
++#ifdef HAVE_ARM64
++		m_asm.br(temp);
++#else
++		m_asm.jmp(temp);
++#endif
++	}
++
++	// see JitConfig::chainLongInterruptBlocks. A WAIT ends with an interrupt to be taken, whatever the mode was before
++	void JitBlock::returnOrNextBlock(const JitBlockInfo& _info) const
++	{
++		if(m_config.chainLongInterruptBlocks && _info.pc >= Vba_End && !_info.isCheckedAfterRun() &&
++			_info.terminationReason != JitBlockInfo::TerminationReason::WaitInstruction)
++		{
++			const SkipLabel ret(m_asm);
++
++			const auto regPC = r32(g_funcArgGPs[1]);
++			const auto temp = r64(g_funcArgGPs[2]);
++
++			const auto& mode = m_dsp.getProcessingMode();
++			static_assert(sizeof(mode) == sizeof(uint32_t));
++#ifdef HAVE_ARM64
++			m_asm.ldr(r32(temp), m_mem.makePtr(temp, &mode, sizeof(mode)));
++			m_asm.cmp(r32(temp), asmjit::Imm(DSP::LongInterrupt));
++			m_asm.jnz(ret);
++
++			const auto blocksLeftPtr = m_mem.makePtr(r64(g_funcArgGPs[1]), &m_runtimeData.m_blocksLeft, sizeof(uint64_t));
++			m_asm.ldr(temp, blocksLeftPtr);
++			m_asm.subs(temp, temp, asmjit::Imm(1));
++			m_asm.str(temp, blocksLeftPtr);
++			m_asm.jle(ret);
++
++			m_asm.ldr(regPC, m_dspRegPool.makeDspPtr(m_dsp.regs().pc));
++			m_asm.ldr(temp, m_mem.makePtr(temp, &m_dsp.getJitEntries(), sizeof(uint64_t)));
++			m_asm.ldr(temp, Jitmem::makePtr(temp, regPC, 3, sizeof(uint64_t)));
++			m_asm.mov(r64(g_funcArgGPs[0]), regDspPtr);
++			m_asm.br(temp);
++#else
++			m_asm.cmp(m_dspRegPool.makeDspPtr(&mode, sizeof(mode)), asmjit::Imm(DSP::LongInterrupt));
++			m_asm.jnz(ret);
++
++			m_asm.dec(m_dspRegPool.makeDspPtr(&m_runtimeData.m_blocksLeft, sizeof(uint64_t)));
++			m_asm.jle(ret);
++
++			m_asm.mov(regPC, m_dspRegPool.makeDspPtr(m_dsp.regs().pc));
++			m_asm.mov(temp, m_dspRegPool.makeDspPtr(&m_dsp.getJitEntries(), sizeof(uint64_t)));
++			m_asm.mov(r64(g_funcArgGPs[0]), regDspPtr);
++			m_asm.jmp(Jitmem::makePtr(temp, regPC, 3, sizeof(uint64_t)));
++#endif
++		}
++		m_asm.ret();
++	}
++
+ 	void JitBlock::jumpToOneOf(const JitCondCode _ccTrue, const JitBlockRuntimeData* _childTrue, const JitBlockRuntimeData* _childFalse) const
+ 	{
+ 		auto regTrue = getJumpTarget(r64(g_funcArgGPs[1]), _childTrue);
+diff --git a/source/dsp56kEmu/jitblock.h b/source/dsp56kEmu/jitblock.h
+index 22ca87c..86d39c6 100644
+--- a/source/dsp56kEmu/jitblock.h
++++ b/source/dsp56kEmu/jitblock.h
+@@ -126,6 +126,9 @@ namespace dsp56k
+ 		void jumpToChild(const JitBlockRuntimeData* _child, JitCondCode _cc = JitCondCode::kMaxValue) const;
+ 		void jumpToOneOf(JitCondCode _ccTrue, const JitBlockRuntimeData* _childTrue, const JitBlockRuntimeData* _childFalse) const;
+ 
++		void returnOrNextBlock(const JitBlockInfo& _info) const;
++		void jumpToModeCheck(const JitBlockInfo& _info) const;
++
+ 		JitRuntimeData& m_runtimeData;
+ 
+ 		JitEmitter& m_asm;
 diff --git a/source/dsp56kEmu/jitblockchain.cpp b/source/dsp56kEmu/jitblockchain.cpp
 index fe8e2a0..4d14ed9 100644
 --- a/source/dsp56kEmu/jitblockchain.cpp
@@ -223,8 +806,827 @@ index fe8e2a0..4d14ed9 100644
  
  		if(_usedFuncSize)
  			ensureFuncSize(_usedFuncSize);
+diff --git a/source/dsp56kEmu/jitblockinfo.h b/source/dsp56kEmu/jitblockinfo.h
+index 75c8919..984f1cf 100644
+--- a/source/dsp56kEmu/jitblockinfo.h
++++ b/source/dsp56kEmu/jitblockinfo.h
+@@ -35,6 +35,8 @@ namespace dsp56k
+ 			WritesLA			= 0x20,	// writes LA other than through DO or ENDDO, see Jit::checkLoopEnd
+ 			LoopEndMoved		= 0x40,	// a DO whose loop end in the registry was moved away from its operand by an LA write
+ 			WritesPMemAtLoopEnd	= 0x80,	// ends a loop with an instruction that writes P memory, see Jit::updateRunFunc
++			WritesM				= 0x100,	// the ModeChange may come from an M register and not only from the SR
++			ReadsCCR			= 0x200,	// has an instruction whose result depends on a flag of the CCR
+ 		};
+ 
+ 		auto hasFlag(const Flags _flag) const
+@@ -47,6 +49,26 @@ namespace dsp56k
+ 			flags |= static_cast<uint32_t>(_flag);
+ 		}
+ 
++		// whether something else than the mode has to be checked once this block has run, see Jit::updateRunFunc
++		bool isWriteCheckedAfterRun() const
++		{
++			return terminationReason == TerminationReason::WritePMem || hasFlag(Flags::WritesPMemAtLoopEnd) ||
++				hasFlag(Flags::WritesLA) || hasFlag(Flags::LoopEndMoved);
++		}
++
++		// whether anything has to be checked then. Such a block returns
++		bool isCheckedAfterRun() const
++		{
++			return isWriteCheckedAfterRun() || hasFlag(Flags::ModeChange);
++		}
++
++		// whether the code that runs next may be somewhere else than behind the last instruction
++		bool endsWithBranch() const
++		{
++			return terminationReason == TerminationReason::Branch || terminationReason == TerminationReason::PopPC ||
++				terminationReason == TerminationReason::LoopBegin || terminationReason == TerminationReason::LoopEnd;
++		}
++
+ 		void reset()
+ 		{
+ 			terminationReason = TerminationReason::None;
+diff --git a/source/dsp56kEmu/jitconfig.h b/source/dsp56kEmu/jitconfig.h
+index 2e3b9da..8fa8470 100644
+--- a/source/dsp56kEmu/jitconfig.h
++++ b/source/dsp56kEmu/jitconfig.h
+@@ -69,6 +69,26 @@ namespace dsp56k
+ 		*/
+ 		bool trackVolatilePMemory = true;
+ 
++		/*	While the DSP runs a long interrupt, a block whose successor is not known when it is compiled (an RTS, both ends of
++			a DO loop) ends with a jump to the next block instead of a return to the trampoline. Nothing has to be done between
++			two blocks then: no other interrupt is taken and the peripherals do not run. Only within
++			JitTrampoline::execUntilStopped, which counts these blocks too
++		*/
++		bool chainLongInterruptBlocks = false;
++
++		/*	Count the core clock cycles, DSP::getCycles(). Only needed if something asks for them: a clock or a timer whose
++			clock source is Cycles, or a host. The instruction counter, that everything else runs by, is always kept
++		*/
++		bool countCycles = true;
++
++		/*	Whether code may read a flag of the CCR that was set before the last branch, call, return or border of a DO loop.
++			Blocks end there, and as the code behind most of these ends is not known, a block has to bring the CCR up to
++			date first, some 20 host instructions. A program that has the compare right before every instruction with a
++			condition, never reads the SR and does not rewrite its code can do without. All flags are out of date there
++			then, L and S too, and no code is generated for the flags in blocks without such an instruction
++		*/
++		bool ccrReadAcrossBranches = true;
++
+ 		// asmjit can validate the generate code, usually not needed
+ 		bool asmjitDiagnostics = false;
+ 
+diff --git a/source/dsp56kEmu/jitdspmode.h b/source/dsp56kEmu/jitdspmode.h
+index aea6fd3..2c20854 100644
+--- a/source/dsp56kEmu/jitdspmode.h
++++ b/source/dsp56kEmu/jitdspmode.h
+@@ -19,6 +19,15 @@ namespace dsp56k
+ 		static constexpr uint32_t SrModeChangeRelevantBits = (~SrModeChangeIgnoreBits) & 0xffff00;
+ 
+ 		void initialize(const DSP& _dsp);
++
++		// this mode with the bits of another SR, the M registers being the same
++		JitDspMode withSR(const TWord _sr) const
++		{
++			JitDspMode mode;
++			mode.m_mode = (m_mode & 0xffff) | ((_sr & SrModeChangeRelevantBits) << 8);
++			return mode;
++		}
++
+ 		auto get() const { return m_mode; }
+ 		AddressingMode getAddressingMode(uint32_t _aguIndex) const;
+ 
+diff --git a/source/dsp56kEmu/jitmem.cpp b/source/dsp56kEmu/jitmem.cpp
+index d86df77..e1b09c1 100644
+--- a/source/dsp56kEmu/jitmem.cpp
++++ b/source/dsp56kEmu/jitmem.cpp
+@@ -783,6 +783,17 @@ namespace dsp56k
+ 			return;
+ 		}
+ 
++		if(const auto func = periph->getReadFunc(_offset))
++		{
++			const FuncArg r0(m_block, 0);
++			const FuncArg r1(m_block, 1);
++
++			m_block.asm_().mov(r64(r0), asmjit::Imm(periph));
++			m_block.asm_().mov(r32(r1), asmjit::Imm(_inst));
++
++			m_block.stack().call(asmjit::func_as_ptr(func));
++		}
++		else
+ 		{
+ 			const FuncArg r0(m_block, 0);
+ 			const FuncArg r1(m_block, 1);
+@@ -899,6 +910,31 @@ namespace dsp56k
+ 
+ 		execPeripheralsWithinBlock();
+ 
++		auto* periph = m_block.dsp().getPeriph(_area);
++
++		if(auto* memPtr = periph->writeAsPtr(_offset | 0xff0000))
++		{
++			mov(*memPtr, _value);
++			return;
++		}
++
++		if(const auto func = periph->getWriteFunc(_offset | 0xff0000))
++		{
++			const FuncArg r0(m_block, 0);
++			const FuncArg r1(m_block, 1);
++
++			// the value first, it may be in the register of the other argument
++			if (_value.isImmediate())
++				m_block.asm_().mov(r32(r1), asmjit::Imm(_value.imm()));
++			else if (r32(_value.get()) != r32(r1))
++				m_block.asm_().mov(r32(r1), r32(_value.get()));
++
++			m_block.asm_().mov(r64(r0), asmjit::Imm(periph));
++
++			m_block.stack().call(asmjit::func_as_ptr(func));
++			return;
++		}
++
+ 		const FuncArg r0(m_block, 0);
+ 		const FuncArg r1(m_block, 1);
+ 		const FuncArg r2(m_block, 2);
+diff --git a/source/dsp56kEmu/jitops.cpp b/source/dsp56kEmu/jitops.cpp
+index 612f97d..04a4c0d 100644
+--- a/source/dsp56kEmu/jitops.cpp
++++ b/source/dsp56kEmu/jitops.cpp
+@@ -382,7 +382,6 @@ namespace dsp56k
+ 		emitOpProlog();
+ 	
+ 		(this->*funcAlu)(_op);
+-		m_asm.nop();
+ 		(this->*funcMove)(_op);
+ 
+ 		m_block.dspRegPool().parallelOpEpilog();
+@@ -857,9 +856,10 @@ namespace dsp56k
+ 
+ 				const auto dirtyBackup = dirty;
+ 
++				const auto disabledBefore = m_disableCCRUpdates;
+ 				m_disableCCRUpdates = true;
+ 				emitAluOp();
+-				m_disableCCRUpdates = false;
++				m_disableCCRUpdates = disabledBefore;
+ 
+ 				dirty = dirtyBackup;
+ 
+diff --git a/source/dsp56kEmu/jitops.h b/source/dsp56kEmu/jitops.h
+index 202f883..ae6d1eb 100644
+--- a/source/dsp56kEmu/jitops.h
++++ b/source/dsp56kEmu/jitops.h
+@@ -52,6 +52,10 @@ namespace dsp56k
+ 
+ 		uint32_t calcCycles(TWord _pc) const;
+ 
++		// Whether an instruction is a jump on a peripheral bit that never has the value it jumps on, as the wait for a DMA
++		// channel (jclr #0,x:M_DSTR,*), see Dma::setInstantWords. It is no branch then and does not end a block
++		static bool neverJumps(const DSP& _dsp, Instruction _inst, TWord _op);
++
+ 		void op_Abs(TWord op);
+ 		void op_ADC(TWord op);
+ 		void op_Add_SD(TWord op);
+@@ -710,6 +714,9 @@ namespace dsp56k
+ 
+ 		JitBlock& getBlock() const { return m_block; }
+ 
++		// nothing reads the CCR that the instructions leave behind: no code is generated for it
++		void setDisableCCRUpdates(const bool _disable) { m_disableCCRUpdates = _disable; }
++
+ 		uint32_t getCCRRead() const { return m_ccrRead; }
+ 		uint32_t getCCRWritten() const { return m_ccrWritten; }
+ 
+diff --git a/source/dsp56kEmu/jitops_alu.cpp b/source/dsp56kEmu/jitops_alu.cpp
+index 52e2865..925b47a 100644
+--- a/source/dsp56kEmu/jitops_alu.cpp
++++ b/source/dsp56kEmu/jitops_alu.cpp
+@@ -1545,6 +1545,7 @@ namespace dsp56k
+ 		// instruction.  Flush any lazy flags first, then keep the accumulator
+ 		// and address register live across all three runtime paths.
+ 		updateDirtyCCR(static_cast<CCRMask>(CCR_E | CCR_U | CCR_Z));
++		m_ccrRead |= CCR_All;	// a block in front has to leave them all up to date: they stay as they are if nothing is shifted
+ 		const DspValue sr(m_block, PoolReg::DspSR, true, false);
+ 		AluRef alu(m_block, D, true, true);
+ 		alu.get();
+diff --git a/source/dsp56kEmu/jitops_ccr.cpp b/source/dsp56kEmu/jitops_ccr.cpp
+index 11d2ab7..cbb9518 100644
+--- a/source/dsp56kEmu/jitops_ccr.cpp
++++ b/source/dsp56kEmu/jitops_ccr.cpp
+@@ -8,12 +8,18 @@ namespace dsp56k
+ 
+ 	void JitOps::ccr_set(CCRMask _mask)
+ 	{
++		if(m_disableCCRUpdates)
++			return;
++
+ 		ccr_clearDirty(_mask);
+ 		m_asm.or_(r32(m_dspRegs.getSR(JitDspRegs::ReadWrite)), asmjit::Imm(_mask));
+ 	}
+ 
+ 	void JitOps::ccr_dirty(TWord _aluIndex, const JitReg64& _alu, const CCRMask _dirtyBits)
+ 	{
++		if(m_disableCCRUpdates)
++			return;
++
+ 		m_ccrWritten |= _dirtyBits;
+ 
+ 		if constexpr(g_useSRCache)
+@@ -22,11 +28,8 @@ namespace dsp56k
+ 			const auto lastDirty = m_ccrDirty & ~_dirtyBits;
+ 			updateDirtyCCR(static_cast<CCRMask>(lastDirty));
+ 
+-			if(!m_disableCCRUpdates)
+-			{
+-				m_block.stack().setUsed(regLastModAlu);
+-				m_asm.movq(regLastModAlu, _alu);
+-			}
++			m_block.stack().setUsed(regLastModAlu);
++			m_asm.movq(regLastModAlu, _alu);
+ 
+ 			m_ccrDirty = static_cast<CCRMask>(m_ccrDirty | _dirtyBits);
+ 		}
+@@ -137,6 +140,9 @@ namespace dsp56k
+ 
+ 	void JitOps::CcrBatchUpdate::initialize(CCRMask _mask) const
+ 	{
++		if(m_ops.m_disableCCRUpdates)
++			return;
++
+ #ifdef HAVE_ARM64
+ 		const RegScratch scratch(m_ops.getBlock());
+ 		m_ops.m_asm.mov(r32(scratch), asmjit::Imm(~_mask));
+@@ -151,6 +157,9 @@ namespace dsp56k
+ 
+ 	void JitOps::ccr_vl_update_ifEqual(const JitRegGP& _value, const uint64_t _limit)
+ 	{
++		if(m_disableCCRUpdates)
++			return;
++
+ 		// NEG, ABS, INC and DEC can each overflow into exactly one result, so comparing the result with it is
+ 		// the whole overflow test. V takes the outcome and the sticky L follows it.
+ 		const RegScratch limit(m_block);
+diff --git a/source/dsp56kEmu/jitops_ccr_aarch64.cpp b/source/dsp56kEmu/jitops_ccr_aarch64.cpp
+index 14f7cf9..c7b5449 100644
+--- a/source/dsp56kEmu/jitops_ccr_aarch64.cpp
++++ b/source/dsp56kEmu/jitops_ccr_aarch64.cpp
+@@ -12,6 +12,9 @@ namespace dsp56k
+ {
+ 	void JitOps::ccr_clear(CCRMask _mask)
+ 	{
++		if(m_disableCCRUpdates)
++			return;
++
+ 		ccr_clearDirty(_mask);
+ 		// TODO: by using BIC, we should be able to encode any kind of SR bits, this version fails on ARMv8 with "invalid immediate" if we specify more than one bit. But BIC with "Gp, Gp, Imm" is not available (yet?)
+ 		m_asm.and_(m_dspRegs.getSR(JitDspRegs::ReadWrite), asmjit::Imm(~_mask));
+@@ -32,6 +35,9 @@ namespace dsp56k
+ 
+ 	void JitOps::copyBitToCCR(const JitRegGP& _src, uint32_t _bitIndex, CCRBit _dstBit)
+ 	{
++		if(m_disableCCRUpdates)
++			return;
++
+ 		const RegGP dst(m_block);
+ 		if(_bitIndex < 32)
+ 			m_asm.ubfx(r32(dst), r32(_src), asmjit::Imm(_bitIndex), asmjit::Imm(1));
+@@ -93,6 +99,9 @@ namespace dsp56k
+ 
+ 	void JitOps::ccr_update(CCRBit _bit, asmjit::arm::CondCode _armConditionCode)
+ 	{
++		if(m_disableCCRUpdates)
++			return;
++
+ 		const RegScratch r(m_block);
+ 		m_asm.cset(r, _armConditionCode);
+ 		ccr_update(r, _bit);
+@@ -100,6 +109,9 @@ namespace dsp56k
+ 
+ 	void JitOps::ccr_update(const JitRegGP& ra, CCRBit _bit, bool _valueIsShifted/* = false*/)
+ 	{
++		if(m_disableCCRUpdates)
++			return;
++
+ 		assert(!_valueIsShifted);
+ 		const auto mask = static_cast<CCRMask>(1 << _bit);
+ 		m_ccrWritten |= mask;
+@@ -275,6 +287,9 @@ namespace dsp56k
+ 
+ 	void JitOps::ccr_s_update(const JitReg64& _alu)
+ 	{
++		if(m_disableCCRUpdates)
++			return;
++
+ 		const auto exit = m_asm.newLabel();
+ 
+ 		m_asm.tbnz(m_dspRegs.getSR(JitDspRegs::Read), asmjit::Imm(CCRB_S), exit);
+@@ -320,6 +335,9 @@ namespace dsp56k
+ 
+ 	void JitOps::ccr_vl_update(const JitRegGP& _zeroOrOne)
+ 	{
++		if(m_disableCCRUpdates)
++			return;
++
+ 		// V is overwritten and L is a sticky OR of it, so the same 0/1 value writes both: a BFI for V and an
+ 		// ORR for L. Neither touches NZCV.
+ 		ccr_update(_zeroOrOne, CCRB_V);
+@@ -333,6 +351,9 @@ namespace dsp56k
+ 
+ 	void JitOps::ccr_vl_update_ifOverflow()
+ 	{
++		if(m_disableCCRUpdates)
++			return;
++
+ 		// The batch cleared V up front, so V and L only ever need setting.
+ 		assert(!m_ccr_update_clear && "needs a CcrBatchUpdate that clears V");
+ 
+@@ -357,6 +378,9 @@ namespace dsp56k
+ 
+ 	void JitOps::ccr_l_update_by_v()
+ 	{
++		if(m_disableCCRUpdates)
++			return;
++
+ 		assert((m_ccrDirty & CCR_V) == 0);
+ 		updateDirtyCCR(CCR_V);
+ 		m_ccrWritten |= CCR_L;
+diff --git a/source/dsp56kEmu/jitops_ccr_x64.cpp b/source/dsp56kEmu/jitops_ccr_x64.cpp
+index 9316f66..791380f 100644
+--- a/source/dsp56kEmu/jitops_ccr_x64.cpp
++++ b/source/dsp56kEmu/jitops_ccr_x64.cpp
+@@ -13,6 +13,9 @@ namespace dsp56k
+ {
+ 	void JitOps::ccr_clear(CCRMask _mask)
+ 	{
++		if(m_disableCCRUpdates)
++			return;
++
+ 		ccr_clearDirty(_mask);
+ 		m_asm.and_(m_dspRegs.getSR(JitDspRegs::ReadWrite).r32(), asmjit::Imm(~static_cast<uint32_t>(_mask)));
+ 	}
+@@ -32,6 +35,9 @@ namespace dsp56k
+ 
+ 	void JitOps::copyBitToCCR(const JitRegGP& _src, uint32_t _bitIndex, CCRBit _dstBit)
+ 	{
++		if(m_disableCCRUpdates)
++			return;
++
+ 		const RegScratch dst(m_block);
+ 		m_asm.copyBitToReg(dst, _dstBit, _src, _bitIndex);
+ 		ccr_update(dst, _dstBit, true);
+@@ -109,6 +115,9 @@ namespace dsp56k
+ 
+ 	void JitOps::ccr_update(const CCRBit _bit, const asmjit::x86::CondCode _cc)
+ 	{
++		if(m_disableCCRUpdates)
++			return;
++
+ 		if(_cc == asmjit::x86::CondCode::kC && _bit == CCRB_C && !m_ccr_update_clear)
+ 		{
+ 			ccr_clearDirty(CCR_C);
+@@ -142,6 +151,9 @@ namespace dsp56k
+ 
+ 	void JitOps::ccr_update(const JitRegGP& _ra, const CCRBit _bit, const bool _valueIsShifted/* = false*/)
+ 	{
++		if(m_disableCCRUpdates)
++			return;
++
+ 		const auto mask = static_cast<CCRMask>(1 << _bit);
+ 
+ 		if (m_ccr_update_clear && _bit != CCRB_L && _bit != CCRB_S)
+@@ -305,6 +317,9 @@ namespace dsp56k
+ 
+ 	void JitOps::ccr_s_update(const JitReg64& _alu)
+ 	{
++		if(m_disableCCRUpdates)
++			return;
++
+ 		const auto exit = m_asm.newLabel();
+ 
+ 		m_asm.bitTest(m_dspRegs.getSR(JitDspRegs::Read), CCRB_S);
+@@ -358,6 +373,9 @@ namespace dsp56k
+ 
+ 	void JitOps::ccr_vl_update(const asmjit::x86::CondCode _cc)
+ 	{
++		if(m_disableCCRUpdates)
++			return;
++
+ 		// Materialise the condition BEFORE clearing V. ccr_clear emits an AND on SR, and AND writes
+ 		// ZF/SF/PF, so a set() placed after it reads the flags of that AND instead of the arithmetic
+ 		// it is supposed to describe. op_Div and op_Rep_Div call in here with no CcrBatchUpdate in
+@@ -371,6 +389,9 @@ namespace dsp56k
+ 
+ 	void JitOps::ccr_vl_update(const JitRegGP& _zeroOrOne)
+ 	{
++		if(m_disableCCRUpdates)
++			return;
++
+ 		// V has to be cleared first because it is overwritten; L must NOT be, it is sticky.
+ 		if(m_ccr_update_clear)
+ 			ccr_clear(CCR_V);
+@@ -388,6 +409,9 @@ namespace dsp56k
+ 
+ 	void JitOps::ccr_c_update_vl_ifOverflow()
+ 	{
++		if(m_disableCCRUpdates)
++			return;
++
+ 		// The batch cleared C and V up front, so the carry is folded in with an adc and V and L only ever need setting.
+ 		assert(!m_ccr_update_clear && "needs a CcrBatchUpdate that clears C and V");
+ 
+@@ -416,6 +440,9 @@ namespace dsp56k
+ 
+ 	void JitOps::ccr_l_update_by_v()
+ 	{
++		if(m_disableCCRUpdates)
++			return;
++
+ 		assert((m_ccrDirty & CCR_V) == 0);
+ 		updateDirtyCCR(CCR_V);
+ 
+diff --git a/source/dsp56kEmu/jitops_helper_aarch64.cpp b/source/dsp56kEmu/jitops_helper_aarch64.cpp
+index 3432534..41d8c88 100644
+--- a/source/dsp56kEmu/jitops_helper_aarch64.cpp
++++ b/source/dsp56kEmu/jitops_helper_aarch64.cpp
+@@ -221,8 +221,11 @@ namespace dsp56k
+ 				m_asm.csel(r64(_dst), r64(limit), r64(_dst), asmjit::arm::CondCode::kGT);
+ 			}
+ 
+-			m_asm.cmp(r64(tester), r64(_dst));
+-			ccr_update_ifNotZero(CCRB_L);
++			if(!m_disableCCRUpdates)
++			{
++				m_asm.cmp(r64(tester), r64(_dst));
++				ccr_update_ifNotZero(CCRB_L);
++			}
+ 			m_asm.and_(r32(_dst), asmjit::Imm(0x00ffffff));
+ 		}
+ 	}
+@@ -276,8 +279,11 @@ namespace dsp56k
+ 				m_asm.csel(r32(_dst), r32(limit), r32(_dst), asmjit::arm::CondCode::kGT);
+ 			}
+ 
+-			m_asm.cmp(r32(tester), r32(_dst));
+-			ccr_update_ifNotZero(CCRB_L);
++			if(!m_disableCCRUpdates)
++			{
++				m_asm.cmp(r32(tester), r32(_dst));
++				ccr_update_ifNotZero(CCRB_L);
++			}
+ 			m_asm.and_(r32(_dst), asmjit::Imm(0x00ffffff));
+ 		}
+ 	}
+@@ -344,8 +350,11 @@ namespace dsp56k
+ 				m_asm.csel(r64(_dst), r64(limit), r64(_dst), asmjit::arm::CondCode::kGT);
+ 			}
+ 
+-			m_asm.cmp(r64(tester), r64(_dst));
+-			ccr_update_ifNotZero(CCRB_L);
++			if(!m_disableCCRUpdates)
++			{
++				m_asm.cmp(r64(tester), r64(_dst));
++				ccr_update_ifNotZero(CCRB_L);
++			}
+ 			m_dspRegs.mask48(_dst);
+ 		}
+ 	}
+diff --git a/source/dsp56kEmu/jitops_helper_x64.cpp b/source/dsp56kEmu/jitops_helper_x64.cpp
+index 18f9f91..ab47caf 100644
+--- a/source/dsp56kEmu/jitops_helper_x64.cpp
++++ b/source/dsp56kEmu/jitops_helper_x64.cpp
+@@ -277,8 +277,11 @@ namespace dsp56k
+ 				m_asm.cmovg(dst, m);
+ 			}
+ 
+-			m_asm.cmp(t, dst);
+-			ccr_update_ifNotZero(CCRB_L);
++			if(!m_disableCCRUpdates)
++			{
++				m_asm.cmp(t, dst);
++				ccr_update_ifNotZero(CCRB_L);
++			}
+ 			m_asm.and_(r32(_dst), asmjit::Imm(0x00ffffff));
+ 		}
+ 	}
+@@ -334,8 +337,11 @@ namespace dsp56k
+ 				m_asm.cmovg(r32(_dst), r32(minmax));
+ 			}
+ 
+-			m_asm.cmp(r32(tester), r32(_dst));
+-			ccr_update_ifNotZero(CCRB_L);
++			if(!m_disableCCRUpdates)
++			{
++				m_asm.cmp(r32(tester), r32(_dst));
++				ccr_update_ifNotZero(CCRB_L);
++			}
+ 			m_asm.and_(r32(_dst), asmjit::Imm(0x00ffffff));
+ 		}
+ 	}
+@@ -408,8 +414,11 @@ namespace dsp56k
+ 				m_asm.cmovg(_dst, minmax);
+ 			}
+ 
+-			m_asm.cmp(r64(tester), r64(_dst));
+-			ccr_update_ifNotZero(CCRB_L);
++			if(!m_disableCCRUpdates)
++			{
++				m_asm.cmp(r64(tester), r64(_dst));
++				ccr_update_ifNotZero(CCRB_L);
++			}
+ 			m_dspRegs.mask48(r64(_dst));
+ 		}
+ 	}
+diff --git a/source/dsp56kEmu/jitops_jmp.cpp b/source/dsp56kEmu/jitops_jmp.cpp
+index ca93970..8b3c754 100644
+--- a/source/dsp56kEmu/jitops_jmp.cpp
++++ b/source/dsp56kEmu/jitops_jmp.cpp
+@@ -303,9 +303,26 @@ namespace dsp56k
+ 		braIfCC<Bcc_Rn, Bsr>(op, r);
+ 	}
+ 
++	bool JitOps::neverJumps(const DSP& _dsp, const Instruction _inst, const TWord _op)
++	{
++		if(_inst != Jclr_pp)
++			return false;
++
++		const auto* periph = _dsp.getPeriph(getFieldValue<Jclr_pp, Field_S>(_op) ? 1 : 0);
++		const auto addr = getFieldValue<Jclr_pp, Field_pppppp>(_op) + 0xffffc0;
++
++		return bittest(periph->getBitsAlwaysSet(addr), getFieldValue<Jclr_pp, Field_bbbbb>(_op));
++	}
++
+ 	void JitOps::op_Jclr_ea(const TWord op) { jumpIfBitTestMem<Jclr_ea, Jump, BitClear>(op); }
+ 	void JitOps::op_Jclr_aa(const TWord op) { jumpIfBitTestMem<Jclr_aa, Jump, BitClear>(op); }
+-	void JitOps::op_Jclr_pp(const TWord op) { jumpIfBitTestMem<Jclr_pp, Jump, BitClear>(op); }
++	void JitOps::op_Jclr_pp(const TWord op)
++	{
++		if(neverJumps(m_block.dsp(), Jclr_pp, op))
++			getOpWordB();	// the target is part of the instruction, if nothing else
++		else
++			jumpIfBitTestMem<Jclr_pp, Jump, BitClear>(op);
++	}
+ 	void JitOps::op_Jclr_qq(const TWord op)
+ 	{
+ 		serialStatusSpinloop<Jclr_qq, BitClear>(op, m_opWordB == m_pcCurrentOp);
+diff --git a/source/dsp56kEmu/jitruntimedata.h b/source/dsp56kEmu/jitruntimedata.h
+index 570cf11..a34d8a9 100644
+--- a/source/dsp56kEmu/jitruntimedata.h
++++ b/source/dsp56kEmu/jitruntimedata.h
+@@ -10,5 +10,8 @@ namespace dsp56k
+ 	{
+ 		TWord m_pMemWriteAddress = g_pcInvalid;
+ 		TWord m_pMemWriteValue = 0;
++
++		// see JitTrampoline::execUntilStopped, 0 or less outside of it
++		int64_t m_blocksLeft = 0;
+ 	};
+ }
+diff --git a/source/dsp56kEmu/jittrampoline.cpp b/source/dsp56kEmu/jittrampoline.cpp
+index 7eac571..4c6f45e 100644
+--- a/source/dsp56kEmu/jittrampoline.cpp
++++ b/source/dsp56kEmu/jittrampoline.cpp
+@@ -38,6 +38,22 @@ namespace dsp56k
+ 	{
+ 	}
+ 
++	void JitTrampoline::execUntilStopped(DSP* _dsp, const int64_t _maxBlocks) noexcept
++	{
++		auto& blocksLeft = m_dsp.getJit().getRuntimeData().m_blocksLeft;
++
++		++m_running;
++		blocksLeft = _maxBlocks;
++		m_funcExecUntilStopped(_dsp, &blocksLeft);
++		blocksLeft = 0;
++		stopped();
++	}
++
++	void JitTrampoline::stop() noexcept
++	{
++		m_dsp.getJit().getRuntimeData().m_blocksLeft = 0;
++	}
++
+ 	void JitTrampoline::releaseCode(const TJitFunc _func)
+ 	{
+ 		if(m_running)
+@@ -68,7 +84,8 @@ namespace dsp56k
+ 		_codeHolder.setErrorHandler(&m_errorHandler);
+ 	}
+ 
+-	void JitTrampoline::generateExecLoopFunc()
++	// _untilStopped: the count stays in memory and counts single blocks, see execUntilStopped
++	void JitTrampoline::generateExecLoopFunc(const bool _untilStopped)
+ 	{
+ 		asmjit::CodeHolder codeHolder;
+ 		initCodeHolder(codeHolder);
+@@ -108,7 +125,7 @@ namespace dsp56k
+ 		static constexpr uint32_t g_shadow = 0;
+ #endif
+ 		static constexpr uint32_t g_slotDsp = g_shadow;			// DSP*
+-		static constexpr uint32_t g_slotCounter = g_shadow + 8;	// loop counter
++		static constexpr uint32_t g_slotCounter = g_shadow + 8;	// loop counter, or the pointer to it
+ 		// The two constants below used to be materialised as "mov r64, imm64" INSIDE the loop, ten bytes
+ 		// each, once per unrolled iteration. The loop body's size is what actually costs here - the work
+ 		// itself prices at zero - so they live in the frame and are read with a short displacement.
+@@ -123,14 +140,14 @@ namespace dsp56k
+ #endif
+ 
+ 		const auto argDspPtr = r64(g_funcArgGPs[0]);
+-		const auto argCounter = r32(g_funcArgGPs[1]);
++		const auto argCounter = g_funcArgGPs[1];
+ 
+ #ifdef HAVE_ARM64
+ 		m_asm.mov(r64(g_ptrDSP), argDspPtr);
+-		m_asm.mov(r32(g_counter), argCounter);
++		m_asm.mov(r64(g_counter), r64(argCounter));
+ #else
+ 		m_asm.mov(asmjit::x86::ptr(asmjit::x86::regs::rsp, g_slotDsp, 8), argDspPtr);
+-		m_asm.mov(asmjit::x86::ptr(asmjit::x86::regs::rsp, g_slotCounter, 4), argCounter);
++		m_asm.mov(asmjit::x86::ptr(asmjit::x86::regs::rsp, g_slotCounter, 8), r64(argCounter));
+ #endif
+ 
+ 		m_asm.lea_(g_ptrJitEntries   , argDspPtr, &m_dsp.getJitEntries(), &m_dsp);
+@@ -170,7 +187,7 @@ namespace dsp56k
+ 		m_asm.align(asmjit::AlignMode::kCode, 64);
+ 		m_asm.bind(label);
+ 
+-		for(uint32_t i=0; i<UnrollSize; ++i)
++		for(uint32_t i=0; i<(_untilStopped ? 1 : UnrollSize); ++i)
+ 		{
+ 			// 1) call interrupt func: (DSP*)
+ 			// 2) call JIT func:       (DspRegs*, PC)
+@@ -232,12 +249,28 @@ namespace dsp56k
+ #endif
+ 		}
+ 
++		if(_untilStopped)
++		{
++#ifdef HAVE_ARM64
++			const auto blocksLeft = r64(g_funcArgGPs[0]);
++			m_asm.ldr(blocksLeft, Jitmem::makePtr(r64(g_counter), 8));
++			m_asm.subs(blocksLeft, blocksLeft, asmjit::Imm(1));
++			m_asm.str(blocksLeft, Jitmem::makePtr(r64(g_counter), 8));
++#else
++			m_asm.mov(asmjit::x86::rax, asmjit::x86::ptr(asmjit::x86::regs::rsp, g_slotCounter, 8));
++			m_asm.dec(asmjit::x86::ptr(asmjit::x86::rax, 0, 8));
++#endif
++			m_asm.jg(label);
++		}
++		else
++		{
+ #ifdef HAVE_ARM64
+-		m_asm.subs(r32(g_counter), r32(g_counter), asmjit::Imm(1));
++			m_asm.subs(r32(g_counter), r32(g_counter), asmjit::Imm(1));
+ #else
+-		m_asm.dec(asmjit::x86::ptr(asmjit::x86::regs::rsp, g_slotCounter, 4));
++			m_asm.dec(asmjit::x86::ptr(asmjit::x86::regs::rsp, g_slotCounter, 4));
+ #endif
+-		m_asm.jnz(label);
++			m_asm.jnz(label);
++		}
+ 
+ #ifndef HAVE_ARM64
+ 		m_asm.add(asmjit::x86::regs::rsp, asmjit::Imm(g_additionalStackSize));
+@@ -264,10 +297,17 @@ namespace dsp56k
+ 
+ 		m_asm.ret();
+ 		m_asm.finalize();
+-		m_runtime.add(&m_funcExecLoop, &codeHolder);
++
++		void* func = nullptr;
++		m_runtime.add(&func, &codeHolder);
++
++		if(_untilStopped)
++			m_funcExecUntilStopped = reinterpret_cast<TExecUntilStoppedFunc>(func);
++		else
++			m_funcExecLoop = reinterpret_cast<TExecLoopFunc>(func);
+ 
+ 		if (auto* profiling = m_dsp.getJit().getProfilingSupport())
+-			profiling->addFunction("trampolineExecLoop", reinterpret_cast<void*>(m_funcExecLoop), codeHolder);
++			profiling->addFunction(_untilStopped ? "trampolineExecUntilStopped" : "trampolineExecLoop", func, codeHolder);
+ 	}
+ 
+ 	void JitTrampoline::generateExecOneFunc()
+diff --git a/source/dsp56kEmu/jittrampoline.h b/source/dsp56kEmu/jittrampoline.h
+index bb29d45..ad27702 100644
+--- a/source/dsp56kEmu/jittrampoline.h
++++ b/source/dsp56kEmu/jittrampoline.h
+@@ -16,6 +16,7 @@ namespace dsp56k
+ 	{
+ 	public:
+ 		typedef void (*TExecLoopFunc)(DSP*, uint32_t) noexcept;				// DSP, iteration count
++		typedef void (*TExecUntilStoppedFunc)(DSP*, int64_t*) noexcept;	// DSP, block count
+ 		typedef void (*TExecOneFunc)(JitDspPtr*, TWord, TJitFunc) noexcept;	// DspRegs, PC, function to be called
+ 
+ 		static constexpr uint32_t UnrollShift = 3;
+@@ -25,7 +26,8 @@ namespace dsp56k
+ 
+ 		void generateCode()
+ 		{
+-			generateExecLoopFunc();
++			generateExecLoopFunc(false);
++			generateExecLoopFunc(true);
+ 			generateExecOneFunc();
+ 		}
+ 
+@@ -37,6 +39,13 @@ namespace dsp56k
+ 			stopped();
+ 		}
+ 
++		/*	Runs until something that the DSP calls, a callback of its audio port for example, calls stop(): this returns as
++			soon as the block that made the call has ended. For a host that wants a number of audio frames and not a number
++			of instructions. Returns after _maxBlocks blocks if nothing does
++		*/
++		void execUntilStopped(DSP* _dsp, int64_t _maxBlocks) noexcept;
++		void stop() noexcept;
++
+ 		void execOne(JitDspPtr* _jit, const TWord _pc, const TJitFunc _func) noexcept
+ 		{
+ 			++m_running;
+@@ -60,7 +69,7 @@ namespace dsp56k
+ 		void releaseRetiredCode() noexcept;
+ 
+ 		void initCodeHolder(asmjit::CodeHolder& _codeHolder);
+-		void generateExecLoopFunc();
++		void generateExecLoopFunc(bool _untilStopped);
+ 		void generateExecOneFunc();
+ 
+ 		DSP& m_dsp;
+@@ -68,6 +77,7 @@ namespace dsp56k
+ 		AsmJitLogger m_logger;
+ 		AsmJitErrorHandler m_errorHandler;
+ 		TExecLoopFunc m_funcExecLoop = nullptr;
++		TExecUntilStoppedFunc m_funcExecUntilStopped = nullptr;
+ 		TExecOneFunc m_funcExecOne = nullptr;
+ 
+ 		uint32_t m_running = 0;					// exec and execOne nest, generated code runs while this is not zero
+diff --git a/source/dsp56kEmu/memory.cpp b/source/dsp56kEmu/memory.cpp
+index fbf4d36..3a36f03 100644
+--- a/source/dsp56kEmu/memory.cpp
++++ b/source/dsp56kEmu/memory.cpp
+@@ -193,6 +193,12 @@ namespace dsp56k
+ 		return res;
+ 	}
+ 
++	TWord* Memory::getWordPtr(EMemArea _area, const TWord _addr)
++	{
++		memTranslateAddress(_area, _addr);
++		return _addr < size(_area) ? m_mem[_area] + _addr : nullptr;
++	}
++
+ 	void Memory::getOpcode(TWord _offset, TWord& _wordA, TWord& _wordB) const
+ 	{
+ #if MEMORY_HEAT_MAP
+diff --git a/source/dsp56kEmu/memory.h b/source/dsp56kEmu/memory.h
+index ddaa078..bbd1ff6 100644
+--- a/source/dsp56kEmu/memory.h
++++ b/source/dsp56kEmu/memory.h
+@@ -135,6 +135,10 @@ namespace dsp56k
+ 			}
+ 		}
+ 
++		// where a word is in the host's memory, nullptr if there is no memory at the address. The JIT has to be told of a
++		// word of P that is changed through this
++		TWord*				getWordPtr			(EMemArea _area, TWord _addr);
++
+ 		// As XY is bridged to P for all addresses >= _brigedMemoryAddress, we need to allocate more for P but less for XY if a bridged address is specified
+ 		static constexpr TWord calcXYMemSize(TWord _memSizeXY, TWord _bridgedMemoryAddress)
+ 		{
+diff --git a/source/dsp56kEmu/opcodeanalysis.h b/source/dsp56kEmu/opcodeanalysis.h
+index ffbaf46..0e63bec 100644
+--- a/source/dsp56kEmu/opcodeanalysis.h
++++ b/source/dsp56kEmu/opcodeanalysis.h
+@@ -591,6 +591,26 @@ namespace dsp56k
+ 		return mask;
+ 	}
+ 
++	// Whether the result of an instruction depends on a flag of the CCR. A call or a DO that puts the SR on the stack does not count
++	inline bool readsCCR(const Instruction _inst, const RegisterMask _readRegs)
++	{
++		if(_inst != Invalid && hasField(_inst, Field_CCCC))
++			return true;
++
++		switch (_inst)
++		{
++		case ADC:
++		case Sbc:
++		case Rol:
++		case Ror:
++		case Div:
++		case Norm:
++			return true;
++		default:
++			return any(_readRegs, RegisterMask::SR);
++		}
++	}
++
+ 	inline void getRegisters(RegisterMask& _written, RegisterMask& _read, const Instruction _inst, const TWord _op)
+ 	{
+ 		_read = _written = RegisterMask::None;
 diff --git a/source/dsp56kEmu/peripherals.cpp b/source/dsp56kEmu/peripherals.cpp
-index 68e8e2a..3436d65 100644
+index 68e8e2a..736a3f2 100644
 --- a/source/dsp56kEmu/peripherals.cpp
 +++ b/source/dsp56kEmu/peripherals.cpp
 @@ -383,12 +383,12 @@ namespace dsp56k
@@ -242,11 +1644,149 @@ index 68e8e2a..3436d65 100644
  	, m_hdi08(*this)
  	, m_shi(*this)
  	, m_dax(*this)
+@@ -406,7 +406,7 @@ namespace dsp56k
+ 		}
+ 	}
+ 
+-	TWord Peripherals56362::read(const TWord _addr, const Instruction _inst)
++	ASMJIT_FORCE_INLINE TWord Peripherals56362::readRegister(const TWord _addr, const Instruction _inst)
+ 	{
+ 		switch (_addr)
+ 		{
+@@ -584,12 +584,43 @@ namespace dsp56k
+ 		case XIO_DSR0:				return &m_dma.getDSR(0);		// DMA 0 Source Address Register
+ 
+ 		case XIO_DSTR:				return &m_dma.getDSTR();		// DMA Status Register
++
++		case M_AAR0:
++		case M_AAR1:
++		case M_AAR2:
++		case M_AAR3:				return &m_mem[_addr - XIO_Reserved_High_First];
+ 		}
+ 
+ 		return nullptr;
+ 	}
+ 
+-	void Peripherals56362::write(const TWord _addr, const TWord _val)
++	TWord* Peripherals56362::writeAsPtr(const TWord _addr)
++	{
++		switch (_addr)
++		{
++		case XIO_DDR5:				return m_dma.getDDRForWrite(5);
++		case XIO_DSR5:				return m_dma.getDSRForWrite(5);
++		case XIO_DDR4:				return m_dma.getDDRForWrite(4);
++		case XIO_DSR4:				return m_dma.getDSRForWrite(4);
++		case XIO_DDR3:				return m_dma.getDDRForWrite(3);
++		case XIO_DSR3:				return m_dma.getDSRForWrite(3);
++		case XIO_DDR2:				return m_dma.getDDRForWrite(2);
++		case XIO_DSR2:				return m_dma.getDSRForWrite(2);
++		case XIO_DDR1:				return m_dma.getDDRForWrite(1);
++		case XIO_DSR1:				return m_dma.getDSRForWrite(1);
++		case XIO_DDR0:				return m_dma.getDDRForWrite(0);
++		case XIO_DSR0:				return m_dma.getDSRForWrite(0);
++
++		case M_AAR0:
++		case M_AAR1:
++		case M_AAR2:
++		case M_AAR3:				return &m_mem[_addr - XIO_Reserved_High_First];
++		}
++
++		return nullptr;
++	}
++
++	ASMJIT_FORCE_INLINE void Peripherals56362::writeRegister(const TWord _addr, const TWord _val)
+ 	{
+ 		switch (_addr)
+ 		{
+@@ -705,6 +736,50 @@ namespace dsp56k
+ 		m_mem[_addr - XIO_Reserved_High_First] = _val;
+ 	}
+ 
++	TWord Peripherals56362::read(const TWord _addr, const Instruction _inst)
++	{
++		return readRegister(_addr, _inst);
++	}
++
++	void Peripherals56362::write(const TWord _addr, const TWord _val)
++	{
++		writeRegister(_addr, _val);
++	}
++
++	template<TWord Offset> TWord Peripherals56362::readFunc(IPeripherals* _p, const Instruction _inst)
++	{
++		return static_cast<Peripherals56362*>(_p)->readRegister(XIO_Reserved_High_First + Offset, _inst);
++	}
++
++	template<TWord Offset> void Peripherals56362::writeFunc(IPeripherals* _p, const TWord _val)
++	{
++		static_cast<Peripherals56362*>(_p)->writeRegister(XIO_Reserved_High_First + Offset, _val);
++	}
++
++	template<TWord... Offsets> IPeripherals::ReadFunc Peripherals56362::findReadFunc(const TWord _offset, std::integer_sequence<TWord, Offsets...>)
++	{
++		static constexpr ReadFunc funcs[] = {&Peripherals56362::readFunc<Offsets>...};
++		return _offset < std::size(funcs) ? funcs[_offset] : nullptr;
++	}
++
++	template<TWord... Offsets> IPeripherals::WriteFunc Peripherals56362::findWriteFunc(const TWord _offset, std::integer_sequence<TWord, Offsets...>)
++	{
++		static constexpr WriteFunc funcs[] = {&Peripherals56362::writeFunc<Offsets>...};
++		return _offset < std::size(funcs) ? funcs[_offset] : nullptr;
++	}
++
++	using AllOffsets = std::make_integer_sequence<TWord, XIO_Reserved_High_Last - XIO_Reserved_High_First + 1>;
++
++	IPeripherals::ReadFunc Peripherals56362::getReadFunc(const TWord _addr) const
++	{
++		return findReadFunc(_addr - XIO_Reserved_High_First, AllOffsets());
++	}
++
++	IPeripherals::WriteFunc Peripherals56362::getWriteFunc(const TWord _addr) const
++	{
++		return findWriteFunc(_addr - XIO_Reserved_High_First, AllOffsets());
++	}
++
+ 	uint32_t Peripherals56362::exec() noexcept
+ 	{
+ 		// The DAX derives its own frame rate from XCS and these two clocks. ACI is a pin of its own
 diff --git a/source/dsp56kEmu/peripherals.h b/source/dsp56kEmu/peripherals.h
-index 9d95bc1..1788f27 100644
+index 9d95bc1..f1c6eee 100644
 --- a/source/dsp56kEmu/peripherals.h
 +++ b/source/dsp56kEmu/peripherals.h
-@@ -213,7 +213,9 @@ namespace dsp56k
+@@ -13,6 +13,7 @@
+ #include "types.h"
+ #include <array>
+ #include <atomic>
++#include <utility>
+ 
+ namespace dsp56k
+ {
+@@ -108,7 +109,24 @@ namespace dsp56k
+ 
+ 		virtual TWord read(TWord _addr, Instruction _inst) = 0;
+ 		virtual const TWord* readAsPtr(TWord _addr, Instruction _inst) = 0;
++
++		// The bits of a register that always read as set and that nobody has to wait for either: generated code leaves a
++		// jump on one of them being clear out, and the block does not end there. Asked when a block is built
++		virtual TWord getBitsAlwaysSet(TWord _addr) const { return 0; }
++
+ 		virtual void write(TWord _addr, TWord _value) = 0;
++
++		// The counterpart of readAsPtr: where a register is kept if from now on a write to it does nothing but store the
++		// value there. Generated code then stores it and calls nothing
++		virtual TWord* writeAsPtr(TWord _addr) { return nullptr; }
++
++		// read and write for one address, for generated code that knows it when it is compiled: these do not have to
++		// find the register again on every access
++		using ReadFunc = TWord (*)(IPeripherals*, Instruction);
++		using WriteFunc = void (*)(IPeripherals*, TWord);
++		virtual ReadFunc getReadFunc(TWord _addr) const { return nullptr; }
++		virtual WriteFunc getWriteFunc(TWord _addr) const { return nullptr; }
++
+ 		virtual void reset() = 0;
+ 		virtual void setSymbols(Disassembler& _disasm) const = 0;
+ 		virtual void terminate() = 0;
+@@ -213,11 +231,20 @@ namespace dsp56k
  		// implementation
  		//
  	public:
@@ -257,6 +1797,32 @@ index 9d95bc1..1788f27 100644
  		
  		TWord read(TWord _addr, Instruction _inst) override;
  		const TWord* readAsPtr(TWord _addr, Instruction _inst) override;
++		TWord getBitsAlwaysSet(const TWord _addr) const override
++		{
++			return _addr == XIO_DSTR && m_dma.hasInstantWords() ? static_cast<TWord>(Dma::DtdMask) : 0;
++		}
+ 		void write(TWord _addr, TWord _val) override;
++		TWord* writeAsPtr(TWord _addr) override;
++		ReadFunc getReadFunc(TWord _addr) const override;
++		WriteFunc getWriteFunc(TWord _addr) const override;
+ 
+ 		uint32_t exec() noexcept;
+ 		void reset() override;
+@@ -256,6 +283,14 @@ namespace dsp56k
+ 		void setExecCallback(ExecCallback&& _cb) { m_execCallback = std::move(_cb); }
+ 
+ 	private:
++		// the bodies of read and write. Inlined with a constant address, only the code for that register is left
++		TWord readRegister(TWord _addr, Instruction _inst);
++		void writeRegister(TWord _addr, TWord _val);
++		template<TWord Offset> static TWord readFunc(IPeripherals* _p, Instruction _inst);
++		template<TWord Offset> static void writeFunc(IPeripherals* _p, TWord _val);
++		template<TWord... Offsets> static ReadFunc findReadFunc(TWord _offset, std::integer_sequence<TWord, Offsets...>);
++		template<TWord... Offsets> static WriteFunc findWriteFunc(TWord _offset, std::integer_sequence<TWord, Offsets...>);
++
+ 		ExecCallback m_execCallback;
+ 		Dma m_dma;
+ 		EsaiClock m_esaiClock;
 diff --git a/source/dsp56kEmu/shi.cpp b/source/dsp56kEmu/shi.cpp
 index 8ee763a..2f4987c 100644
 --- a/source/dsp56kEmu/shi.cpp
@@ -324,3 +1890,195 @@ index 57840b4..ad06fdf 100644
 +		CallbackPoll m_callbackPoll;
  	};
  }
+diff --git a/source/dsp56kEmu/unittests.cpp b/source/dsp56kEmu/unittests.cpp
+index a028328..6381f34 100644
+--- a/source/dsp56kEmu/unittests.cpp
++++ b/source/dsp56kEmu/unittests.cpp
+@@ -2717,6 +2717,165 @@ namespace dsp56k
+ 		peripheralsX.write(XIO_DCR0, 0);
+ 	}
+ 
++	/*	Firmware that moves its delay line word by word writes the same DCR again for every word, while the previous
++		transfer is still pending or after it has completed. That takes a path of its own, which must not lose anything:
++		the word, DE and DACT, a channel that waits for the end of each transfer, a register as the destination
++	*/
++	void UnitTests::dmaRepeatedSingleWord()
++	{
++		constexpr TWord de = 1 << 23;
++		constexpr TWord fixed = 0x24 << 4;					// DAM = no update on both sides
++		constexpr TWord toY = 1 << 2;						// DDS = Y, DSS = X
++		constexpr TWord word = de | (3 << 19) | fixed | toY;	// DTM = block, triggered by DE, DE cleared afterwards
++		constexpr TWord dact = 1 << 8;
++
++		auto& dma = peripheralsX.getDMA();
++
++		dsp.resetHW();
++
++		constexpr TWord loop = 0xe40;
++		emitToMemory(0x0c0000 | loop, 0, loop);				// jmp loop, one instruction per step
++		dsp.setPC(loop);
++
++		for(TWord i=0; i<8; ++i)
++		{
++			dsp.memory().set(MemArea_X, 0x100 + i, 0x100 + i);
++			dsp.memory().set(MemArea_Y, 0x200 + i, 0);
++			dsp.memory().set(MemArea_Y, 0x210 + i, 0);
++		}
++
++		auto move = [&](const TWord _index, const TWord _dst)
++		{
++			peripheralsX.write(XIO_DSR0, 0x100 + _index);
++			peripheralsX.write(XIO_DDR0, _dst);
++			peripheralsX.write(XIO_DCR0, word);
++		};
++
++		auto finish = [&]
++		{
++			for(size_t i=0; i<4; ++i)
++				execStep();
++			dma.exec();
++			verify((peripheralsX.read(XIO_DCR0, Nop) & de) == 0);
++			verify((dma.getDSTR() & dact) == 0);
++		};
++
++		peripheralsX.write(XIO_DCO0, 0);
++
++		// the second while the first is pending, the third after the second has completed
++		for(TWord i=0; i<3; ++i)
++		{
++			move(i, 0x200 + i);
++			verify(dsp.memory().get(MemArea_Y, 0x200 + i) == 0x100 + i);
++			verify((peripheralsX.read(XIO_DCR0, Nop) & de) != 0);
++			verify((dma.getDSTR() & dact) != 0);
++			verify(peripheralsX.getTargetClock() <= dsp.getInstructionCounter() + 2);
++			if(i)
++				finish();
++		}
++
++		// channel 1 moves a word whenever a transfer of channel 0 is done, which the next one ends early
++		peripheralsX.write(XIO_DSR1, 0x107);
++		peripheralsX.write(XIO_DDR1, 0x210);
++		peripheralsX.write(XIO_DCO1, 7);
++		peripheralsX.write(XIO_DCR1, de | (5 << 19) | (4 << 11) | (0x2c << 4) | toY);	// word by word, destination +1
++
++		move(3, 0x203);
++		verify(dsp.memory().get(MemArea_Y, 0x210) == 0);
++		move(4, 0x204);
++		verify(dsp.memory().get(MemArea_Y, 0x210) == 0x107);
++		verify(dsp.memory().get(MemArea_Y, 0x211) == 0);
++		finish();
++		verify(dsp.memory().get(MemArea_Y, 0x211) == 0x107);
++		verify(dsp.memory().get(MemArea_Y, 0x203) == 0x103);
++		verify(dsp.memory().get(MemArea_Y, 0x204) == 0x104);
++		peripheralsX.write(XIO_DCR1, 0);
++
++		// more than one word now
++		peripheralsX.write(XIO_DCO0, 1);
++		move(5, 0x205);
++		peripheralsX.write(XIO_DCO0, 0);
++		verify(dsp.memory().get(MemArea_Y, 0x205) == 0x105);
++		finish();
++
++		// a register is not memory
++		constexpr TWord toRegister = word & ~toY;			// DDS = X
++		peripheralsX.write(XIO_DDR0, XIO_DOR2);
++		for(TWord i=0; i<2; ++i)
++		{
++			peripheralsX.write(XIO_DSR0, 0x106 + i);
++			peripheralsX.write(XIO_DCR0, toRegister);
++			verify(dma.getDOR(2) == 0x106 + i);
++		}
++		finish();
++
++		// a host can say that its program does not look at DE and DACT: from the second word on, nothing is left to do then
++		dma.setInstantWords(true);
++		move(6, 0x206);
++		peripheralsX.resetDelayCycles(dsp.getInstructionCounter(), 1000);
++		move(7, 0x207);
++		verify(dsp.memory().get(MemArea_Y, 0x206) == 0x106);
++		verify(dsp.memory().get(MemArea_Y, 0x207) == 0x107);
++		verify((peripheralsX.read(XIO_DCR0, Nop) & de) == 0);
++		verify((dma.getDSTR() & dact) == 0);
++		verify(peripheralsX.getTargetClock() == dsp.getInstructionCounter() + 1000);
++		dma.setInstantWords(false);
++	}
++
++	/*	The bits of DSTR that tell that a channel is done never read as clear, so the JIT leaves a jump on that out if the
++		host allows it. The other bits are tested. Without the host's word the jump stays, as what is due is done there: a
++		program that waits for a channel that is chained to another one reads what that has moved right after the wait
++	*/
++	void UnitTests::dmaDoneBitNeverJumps()
++	{
++		dsp.resetHW();
++
++		emitToMemory(0x0c0e60, 0, 0xe60);						// jmp $e60, the JIT runs whole blocks, it has to end somewhere
++
++		// counts the instructions that run after the jump, which goes to $e60
++		auto run = [&](const char* _jump)
++		{
++			dsp.regs().r[0].var = 0;
++			auto pc = emitToMemory(_jump, 0xe00);
++			pc = emitToMemory("move (r0)+", pc);
++			emitToMemory(0x0c0e60, 0, pc);						// jmp $e60
++			dsp.setPC(0xe00);
++			execUntil(0xe60);
++			return dsp.regs().r[0].var;
++		};
++
++		auto& dma = peripheralsX.getDMA();
++
++		// channel 0 is started by DE, the end of its transfer starts channel 1, which moves X:$105 to Y:$210
++		dsp.memory().set(MemArea_X, 0x105, 0x123456);
++		dsp.memory().set(MemArea_Y, 0x210, 0);
++		peripheralsX.write(XIO_DSR0, 0x103);
++		peripheralsX.write(XIO_DDR0, 0x211);
++		peripheralsX.write(XIO_DCO0, 0);
++		peripheralsX.write(XIO_DSR1, 0x105);
++		peripheralsX.write(XIO_DDR1, 0x210);
++		peripheralsX.write(XIO_DCO1, 0);
++		peripheralsX.write(XIO_DCR1, 0x802244);					// block, requested by "channel 0 is done"
++
++		auto pc = emitToMemory("movep #>$982244,x:<<$ffffec", 0xe40);	// DCR0, block, triggered by DE
++		pc = emitToMemory("nop", pc);
++		pc = emitToMemory("nop", pc);
++		pc = emitToMemory("jclr #$1,x:<<$fffff4,$e44", pc);		// waits for channel 1
++		emitToMemory("move y:(r2),r3", pc);
++		emitToMemory(0x0c0e60, 0, pc + 1);						// jmp $e60
++		dsp.regs().r[2].var = 0x210;
++		dsp.regs().r[3].var = 0;
++		dsp.setPC(0xe40);
++		execUntil(0xe60);
++		verify(dsp.regs().r[3].var == 0x123456);
++
++		dma.setInstantWords(true);
++		verify(run("jclr #$0,x:<<$fffff4,$e60") == 1);			// DTD0
++		verify(run("jclr #$5,x:<<$fffff4,$e60") == 1);			// DTD5
++		verify(run("jclr #$8,x:<<$fffff4,$e60") == 0);			// DACT, no channel is active
++		dma.setInstantWords(false);
++	}
++
+ 	/*	A channel that is enabled while its request is raised. A DCR write that selects the request source and
+ 		enables the channel at once waits for the next request: firmware arms its ESAI receive channel that way while
+ 		RDF has been pending for many slots, and serving that request put its input a word ahead of the hardware. A
+@@ -8451,6 +8610,8 @@ namespace dsp56k
+ 		dmaBlockTriggeredByRequest();
+ 		dmaExternalBusWrites();
+ 		dmaBlockDelayFollowsCounterMode();
++		dmaRepeatedSingleWord();
++		dmaDoneBitNeverJumps();
+ 		do_forever();
+ 		dorShortAddress();
+ 		trapContinues();
+diff --git a/source/dsp56kEmu/unittests.h b/source/dsp56kEmu/unittests.h
+index 2194a7e..75eaa92 100644
+--- a/source/dsp56kEmu/unittests.h
++++ b/source/dsp56kEmu/unittests.h
+@@ -91,6 +91,8 @@ namespace  dsp56k
+ 		void dmaBlockTriggeredByRequest();
+ 		void dmaExternalBusWrites();
+ 		void dmaBlockDelayFollowsCounterMode();
++		void dmaRepeatedSingleWord();
++		void dmaDoneBitNeverJumps();
+ 		void dmaPendingRequestAtArm();
+ 		void essiDmaPendingRequestAtArm();
+ 		void cmpu();
