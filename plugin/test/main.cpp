@@ -218,6 +218,51 @@ int main(int argc, char** argv)
 		}
 	}
 
+	// DL4 Loop Sampler: its echo sits in front of the looper and plays whatever the loop does, also with the loop
+	// stopped or none recorded, when the switches' LEDs are dark. Those LEDs show the loop, not a preset
+	{
+		std::unique_ptr<juce::AudioProcessor> t(createPluginFilter());
+		auto& ft = dynamic_cast<Fw4Processor&>(*t);
+		t->setPlayConfigDetails(2, 2, sr, 256);
+		t->setNonRealtime(true);
+		t->prepareToPlay(sr, 256);
+		if (ft.selectUnit(dl4::Product::DL4))
+		{
+			std::vector<float> x;
+			auto runFor = [&](const double _seconds) { x.clear(); render(*t, sr, _seconds, 10.0, x); };
+			auto press = [&](const int _switch) { ft.footswitch(_switch, true); runFor(0.1); ft.footswitch(_switch, false); runFor(0.4); };
+			// level of the first echo of a 0.2 s tone, half a second after the tone
+			auto echo = [&]
+			{
+				x.clear();
+				render(*t, sr, 1.0, 0.1, x);
+				double e = 0;
+				const auto a = static_cast<size_t>(0.45 * sr), b = static_cast<size_t>(0.95 * sr);
+				for (size_t i = a; i < b; ++i) e += x[i] * x[i];
+				return std::sqrt(e / static_cast<double>(b - a));
+			};
+			auto check = [&](const char* _what, const double _level, const bool _dark)
+			{
+				const bool ok = _level > 0.005 && ft.engaged() && (!_dark || ((ft.leds() & 0x0e) == 0 && ft.presetOn() == 0));
+				std::printf("DL4 Loop Sampler, %s: echo %.4f, on %d, leds %02x, preset %d: %s\n", _what, _level, ft.engaged(), ft.leds(), ft.presetOn(), ok ? "ok" : "FAIL");
+				bad += !ok;
+			};
+			runFor(1.5);
+			auto* model = ft.state().getParameter("model");
+			model->setValueNotifyingHost(model->convertTo0to1(15.0f));
+			for (int k = 0; k < Fw4Processor::NumKnobs; ++k)
+				ft.state().getParameter(Fw4Processor::KnobIds[k])->setValueNotifyingHost(k == 2 ? 0.0f : 0.55f);
+			runFor(1.0);
+			check("no loop yet", echo(), true);
+			press(Fw4Processor::FsA);	// record silence, so that only the echo can be heard afterwards
+			runFor(1.0);
+			press(Fw4Processor::FsB);	// end of the recording: it plays
+			check("loop playing", echo(), false);
+			press(Fw4Processor::FsB);
+			check("loop stopped", echo(), true);
+		}
+	}
+
 	// DL4 Digital Delay: Mix fully up is all echo, no dry signal (as the pedal's handbook says). And a signal on the
 	// left only (one cable in Left/Mono) plays on both sides, while a stereo input keeps its sides apart
 	{

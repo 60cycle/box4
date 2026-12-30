@@ -175,9 +175,14 @@ namespace dl4
 
 	bool Machine::effectEngaged() const
 	{
-		// 0 off, 1 on. The DL4's mode byte is 2 in the Loop Sampler, whose LEDs show the loop state
-		const uint8_t v = m_mcu->iram(m_image.effectOn);
-		return v <= 1 ? v != 0 : (m_leds & 0x0e) != 0;
+		// 0 off, 1 on. The DL4's mode byte is 2 in the Loop Sampler: its echo sits in front of the looper and plays
+		// whether a loop runs or not
+		return m_mcu->iram(m_image.effectOn) != 0;
+	}
+
+	bool Machine::inLooper() const
+	{
+		return m_image.product == Product::DL4 && m_mcu->iram(m_image.effectOn) == 2;
 	}
 
 	Machine::Settings Machine::liveSettings() const

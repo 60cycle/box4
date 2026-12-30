@@ -98,6 +98,8 @@ namespace dl4
 		// once a knob moves away from the preset, the firmware blinks its LED off for ~150 ms every 2 s. Off: the
 		// pedal passes the dry signal around the DSP
 		bool effectEngaged() const;
+		// the DL4's Loop Sampler: always engaged, and the LEDs of A, B and C show the loop's state, not a preset
+		bool inLooper() const;
 		uint32_t peekX(uint32_t _a) const;
 		uint32_t dspPc() const;
 		uint16_t mcuPc() const;

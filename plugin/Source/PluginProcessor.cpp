@@ -937,11 +937,12 @@ void Fw4Processor::runMachine(size_t _frames)
 	}
 	m_engaged.store(m.effectEngaged());
 	m_booted.store(m.dspRunning());
-	// an edited preset blinks its LED: keep the preset it was on through the dark phase
+	// an edited preset blinks its LED: keep the preset it was on through the dark phase. In the looper a dark LED is
+	// a stopped loop, not an edited preset
 	const bool d = (leds & 1) && hasPresetD(static_cast<dl4::Product>(u.product));	// the DL4 has its tap LED there
 	if (const int p = (leds & 8) ? FsA : (leds & 4) ? FsB : (leds & 2) ? FsC : d ? FsD : 0; m.dspRunning() && u.frame > secondsToFrames(1.2))
 	{
-		if (p != 0 || !m.effectEngaged())
+		if (p != 0 || !m.effectEngaged() || m.inLooper())
 			u.preset = p;
 		else if (u.preset != 0)
 			u.darkAt = u.frame;
