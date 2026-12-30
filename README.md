@@ -18,7 +18,7 @@ https://github.com/user-attachments/assets/b45ee04c-2ee2-4128-a9f6-e96d081a50ad
 - **macOS** 10.15 or later, on Apple Silicon or Intel.
 - **Linux** on x86-64 with glibc 2.35 or later: Ubuntu 22.04, Debian 12, Fedora 36 or anything newer.
 - A host that loads VST3 plugins or, on macOS, Audio Units (Logic, GarageBand), or the standalone app.
-- Any processor these systems run on is fast enough: one instance takes about a tenth of one core of a current desktop processor, and a few times that on an old laptop.
+- Any processor these systems run on is fast enough: one instance takes about a twentieth of one core of a current desktop processor, and a few times that on an old laptop.
 
 The pedal's face is drawn by the system's web view: WebView2 on Windows (part of Windows 11, and on nearly every Windows 10), WebKitGTK on Linux (`libwebkit2gtk-4.1` or `-4.0`). Where it is missing the plugin still works, with a plainer window.
 
@@ -122,7 +122,7 @@ To find out, Box4 asks GitHub for the latest release, at most once a day and onl
 
 ## Limits
 
-- One instance takes about a tenth of one CPU core, because it runs two emulated processors in real time. Changing the model takes a few milliseconds more for a moment; at very small buffer sizes (64 samples) on a slow machine that can be heard as a click.
+- One instance takes about a twentieth of one core of a current desktop processor, because it runs two emulated processors in real time. Changing the model takes about a millisecond more for a moment; at very small buffer sizes (64 samples) on a slow machine that can be heard as a click.
 - Latency is about half a millisecond (22 samples at 48 kHz), reported to the host.
 - The MM4 and FM4 model names follow the order printed on the pedals. Which sound sits at which position has not been compared with a real unit.
 - The pedals' alternate bypass with trails, a power-up option, cannot be reached. The other one, the factory reset, is **Restore factory presets…** in the settings.
