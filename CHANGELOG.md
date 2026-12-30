@@ -3,6 +3,11 @@
 What changed for people who use Box4, newest first. Each release has one section, `## <version> (<date>)`;
 its text becomes the release notes.
 
+## 0.5.4 (2026-12-30)
+
+- DL4 Loop Sampler: the echo in front of the looper now plays all the time, as on the pedal. Before, it was cut off while the loop was stopped or none was recorded yet.
+- Everything else sounds as in 0.5.3, and your projects and stored presets load as before.
+
 ## 0.5.3 (2026-12-29)
 
 - Lower CPU use, measured on Linux: a playing DL4 takes about 11 % less than in 0.5.2, an MM4 or FM4 about 4 % less.
