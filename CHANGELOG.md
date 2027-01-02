@@ -3,6 +3,11 @@
 What changed for people who use Box4, newest first. Each release has one section, `## <version> (<date>)`;
 its text becomes the release notes.
 
+## Unreleased
+
+- The same top bar, settings and About panel as in Redbean and Echo Dock, its siblings from 60 Cycle. The bar keeps its size when you resize the window; only the pedal scales.
+- *About Box4* also shows the version, and links to the project, its releases and its issues.
+
 ## 0.5.4 (2026-12-30)
 
 - DL4 Loop Sampler: the echo in front of the looper now plays all the time, as on the pedal. Before, it was cut off while the loop was stopped or none was recorded yet.
