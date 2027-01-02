@@ -319,8 +319,9 @@ void Fw4WebEditor::onUiEvent(const juce::var& _msg)
 	else if (type == "openUpdate")
 	{
 		// the release page, in the user's browser: nothing is downloaded or installed from here
-		if (const auto r = m_updates->newer(); r.url.isNotEmpty())
-			juce::URL(r.url).launchInDefaultBrowser();
+		// not the release's own page: what the check learnt can be a day old, and a newer one may be out since
+		if (m_updates->newer().version.isNotEmpty())
+			juce::URL(juce::String(UpdateCheck::kReleases) + "latest").launchInDefaultBrowser();
 	}
 	else if (type == "skipUpdate")
 	{
