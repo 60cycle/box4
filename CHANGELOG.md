@@ -3,11 +3,10 @@
 What changed for people who use Box4, newest first. Each release has one section, `## <version> (<date>)`;
 its text becomes the release notes.
 
-## 0.6.0 (2027-01-02)
+## Unreleased
 
 - The same top bar, settings and About panel as in Redbean and Echo Dock, its siblings from 60 Cycle. The bar keeps its size when you resize the window; only the pedal scales.
 - *About Box4* also shows the version, and links to the project, its releases and its issues.
-- Nothing changes in the sound, and your projects and stored presets load and play as before.
 
 ## 0.5.4 (2026-12-30)
 
