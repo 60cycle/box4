@@ -3,6 +3,11 @@
 What changed for people who use Box4, newest first. Each release has one section, `## <version> (<date>)`;
 its text becomes the release notes.
 
+## 0.6.1 (2027-01-02)
+
+- Fixed: *Update* in the bar could open the page of an older release when two came out close together. It now always opens the newest one.
+- Nothing else changes. Your projects open with the same settings and sound the same.
+
 ## 0.6.0 (2027-01-02)
 
 - After 7 days of use, a small note in the corner asks if you'd like to support the project on Ko-fi. *Later* puts it off for 30 days, *No thanks* ends it for good, also in Redbean and Echo Dock.
