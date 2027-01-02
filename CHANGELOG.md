@@ -5,6 +5,7 @@ its text becomes the release notes.
 
 ## Unreleased
 
+- After 7 days of use, a small note in the corner asks if you'd like to support the project on Ko-fi. *Later* puts it off for 30 days, *No thanks* ends it for good, also in Redbean and Echo Dock.
 - The same top bar, settings and About panel as in Redbean and Echo Dock, its siblings from 60 Cycle. The bar keeps its size when you resize the window; only the pedal scales.
 - *About Box4* also shows the version, and links to the project, its releases and its issues.
 

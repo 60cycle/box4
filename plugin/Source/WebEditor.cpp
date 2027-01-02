@@ -330,6 +330,12 @@ void Fw4WebEditor::onUiEvent(const juce::var& _msg)
 	{
 		if (const auto url = familyLink(_msg["id"].toString(), "box4"); !url.isEmpty())
 			url.launchInDefaultBrowser();
+		if (_msg["id"].toString() == "kofi")
+			m_support.done();
+	}
+	else if (type == "noSupport")
+	{
+		m_support.done();
 	}
 }
 
@@ -679,6 +685,8 @@ void Fw4WebEditor::timerCallback()
 		m_updateSerial = serial;
 		call("setUpdate", {m_updates->newer().version});
 	}
+	if (m_support.due(isShowing() && m_proc.hasRom(), m_updates->newer().version.isNotEmpty() || m_sentMidiTip == 1))
+		call("showSupport", {});
 
 	if (m_proc.hasRom())
 	{

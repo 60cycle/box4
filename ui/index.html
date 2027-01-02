@@ -85,6 +85,16 @@
 .sc-legal { padding: 12px 20px 16px; border-top: 1px solid var(--sc-line); color: var(--sc-dim); font-size: 11.5px; line-height: 1.5; }
 .sc-legal p { margin: 0 0 6px; }
 .sc-legal p:last-child { margin: 0; }
+.sc-note { position: fixed; z-index: 24; right: 12px; bottom: 12px; width: 268px; max-width: calc(100vw - 24px); padding: 12px 14px 8px; border: 1px solid var(--sc-line);
+  border-radius: 8px; background: var(--sc-panel); box-shadow: 0 8px 24px rgba(0,0,0,.4); color: var(--sc-dim); font: 12.5px/1.4 var(--sc-sans); white-space: normal; }
+.sc-note, .sc-note * { box-sizing: border-box; }
+.sc-note[hidden] { display: none; }
+.sc-note b { display: block; margin-bottom: 2px; color: var(--sc-text); font-size: 13.5px; font-weight: 600; }
+.sc-note div { display: flex; gap: 2px; margin: 6px -8px 0; }
+.sc-note button { height: 28px; padding: 0 8px; border: 0; border-radius: 4px; background: none; color: var(--sc-dim); font: inherit; cursor: pointer; }
+.sc-note button:hover { background: var(--sc-hover); color: var(--sc-text); }
+.sc-note button:first-child { margin-right: auto; color: var(--sc-amber); font-weight: 600; }
+.sc-note :focus-visible { outline: 2px solid var(--sc-amber); outline-offset: 1px; }
 @media (max-width: 600px) { .sc-cols { grid-template-columns: 1fr; } .sc-cols > div + div { border-left: 0; border-top: 1px solid var(--sc-line); } }
 /* a small window: the icon stands for the name, and the buttons stay whole */
 @media (max-width: 560px) { .sc-id span { display: none; } .sc-bar { gap: 6px; padding: 0 4px 0 10px; } .sc-btn { padding: 0 9px; } }
@@ -399,8 +409,9 @@ body.preview #drop .close { display: block; }
 "use strict";
 // 60 Cycle family: begin. The same block in redbean, echodock and box4: change it in one, copy it to the others.
 // family(p) fills the bar's name, opens the menu from the gear, and builds the About panel. p is the product's own part:
-// {id, firmware() (text or ""), pitch, notes: [legal paragraphs], open(link id, url), onMenu()}. The host opens the links
-// by their id (plugin/Source/FamilyLinks.h, the same file in all three) and sends the version: version(v)
+// {id, firmware() (text or ""), pitch, notes: [legal paragraphs], open(link id, url), noSupport(), onMenu()}. The host opens the links
+// by their id (plugin/Source/FamilyLinks.h, the same file in all three) and sends the version: version(v).
+// support() shows the note about Ko-fi; the host says when, which is seldom (plugin/Source/SupportNote.h)
 const FAMILY = {
   redbean: { name: "Redbean", what: "PODxt guitar amp modeler", art: `<path d="M12 4.5c5.5 0 9.5 2 10 6.6.4 4.2-2 8.4-5.2 8.4-1.900 0-3-1.300-4.800-1.300s-2.900 1.300-4.800 1.300C4 19.500 1.600 15.300 2 11.100 2.500 6.500 6.500 4.500 12 4.500z" fill="#a81c2e"/><path d="M12 9.200c3.300 0 5.400.6 5.400 2.800s-2.100 2.800-5.400 2.800-5.400-.6-5.400-2.800 2.100-2.800 5.400-2.800z" fill="#141415"/><rect x="9" y="10.700" width="6" height="2.600" rx=".4" fill="#e58a2c"/>` },
   echodock: { name: "Echo Dock", what: "Echo Park delay", art: `<rect x="4" y="2" width="16" height="20" rx="2" fill="#c6bfb1"/><rect x="5.500" y="3.500" width="13" height="8" rx=".8" fill="#2f7d3f"/><circle cx="8.600" cy="7.500" r="1.700" fill="#141415"/><circle cx="15.400" cy="7.500" r="1.700" fill="#141415"/><rect x="5.500" y="13" width="13" height="7.500" rx=".8" fill="#27282b"/><path d="M8 15.300h8M8 18.200h8" stroke="#55575c" stroke-width="1"/>` },
@@ -433,9 +444,21 @@ function family(p) {
     </div></div>
     <div class="sc-legal"><p>Copyright &copy; 2026 Patrick Demichiel. Free software: you may use, change and share it under the GNU Affero General Public License, version 3. It comes with NO WARRANTY.</p>${p.notes.map((n) => `<p>${n}</p>`).join("")}</div></div>`;
   document.body.appendChild(about);
+  const note = document.createElement("aside");
+  note.className = "sc-note";
+  note.hidden = true;
+  note.setAttribute("aria-label", "Support");
+  note.innerHTML = `<b>Enjoying ${me.name}?</b>It's free and open source. If you like, you can support it with a coffee.
+    <div><button>Support on Ko-fi</button><button>Later</button><button title="Don't ask again">No thanks</button></div>`;
+  document.body.appendChild(note);
+  note.querySelectorAll("button").forEach((b, i) => b.addEventListener("click", () => {
+    note.hidden = true;		// "Later" needs no more: the host has already put the next time off
+    if (i === 0) p.open("kofi", LINKS.kofi); else if (i === 2) p.noSupport();
+  }));
   let version = "";
   const api = {
     version(v) { version = v; },
+    support() { note.hidden = false; },
     menu(on) { menu.hidden = !on; gear.classList.toggle("on", on); if (on) p.onMenu?.(); },
     about(on) {
       api.menu(false);
@@ -457,7 +480,7 @@ function family(p) {
     e.stopImmediatePropagation();
     if (!about.hidden) api.about(false); else api.menu(false);
   }, true);
-  if (!window.__JUCE__) { const q = new URLSearchParams(location.search); if (q.has("about")) api.about(true); if (q.has("menu")) api.menu(true); }	// preview
+  if (!window.__JUCE__) { const q = new URLSearchParams(location.search); if (q.has("about")) api.about(true); if (q.has("menu")) api.menu(true); if (q.has("support")) api.support(); }	// preview
   return api;
 }
 // 60 Cycle family: end
@@ -635,7 +658,7 @@ for (const [sel, icon] of [["#midiBtn .ic", "midi"], ["#mapItem .ic", "midi"], [
 //   pedal {value: plugged in}, expression {value 0 heel .. 1 toe; plugs the pedal in}, exprGesture {begin},
 //   learn {target, -1 to stop}, learnDone {} (the pedal's range is learned), forget {target}, latching {target, value},
 //   invert {target, value}, fullRange {target}, midiDefaults {}, factoryPresets {} (the selected pedal's), midiTipDone {} (the MIDI tip need not show again),
-//   openUpdate {}, skipUpdate {}, openLink {id} (About)}
+//   openUpdate {}, skipUpdate {}, openLink {id} (About), noSupport {}}
 // Host -> UI: event "box4" {fn, args} -> window.box4[fn](...args)
 const bridge = (() => {
   const j = window.__JUCE__;
@@ -1192,7 +1215,7 @@ addEventListener("drop", (e) => {
 const sc = family({ id: "box4", firmware: () => S.versions[S.unit] ? `${UNITS[S.unit].label} firmware ${S.versions[S.unit]}` : "",
   pitch: "Runs the original firmware of three classic 4-button stompboxes. It doesn't model the sound: it runs the pedal's own program.",
   notes: ["No firmware is included or downloaded: you add the image read from your own pedal's EPROM chip.", "Line 6, DL4, MM4 and FM4 are trademarks of Yamaha Guitar Group, Inc., named here only to say which firmware Box4 runs. Box4 is an independent project, not affiliated with, endorsed or sponsored by Yamaha Guitar Group or Line 6. VST is a registered trademark of Steinberg Media Technologies GmbH."],
-  open: (id, url) => bridge.live ? bridge.send("openLink", { id }) : window.open(url, "_blank", "noopener"), onMenu: hideCoach });
+  open: (id, url) => bridge.live ? bridge.send("openLink", { id }) : window.open(url, "_blank", "noopener"), noSupport: () => bridge.send("noSupport"), onMenu: hideCoach });
 
 // ---------------------------------------------------------------- host -> UI
 let noteTimer = 0;
@@ -1275,6 +1298,7 @@ window.box4 = {
   midiActivity: () => { const d = $("#midiBtn .dot"); d.classList.add("flash"); clearTimeout(d.timer); d.timer = setTimeout(() => d.classList.remove("flash"), 120); },
   // the pointer to MIDI, shown until it is answered once (kept by the plugin for every instance)
   setVersion: (v) => sc.version(v),
+  showSupport: () => sc.support(),
   setMidiTip: (show) => { coachWanted = !!show; renderCoach(); },
 };
 $("#updateOpen").addEventListener("click", () => bridge.live ? bridge.send("openUpdate") : showNote("preview: the plugin opens the release page here", 3000));

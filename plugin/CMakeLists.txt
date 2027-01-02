@@ -76,7 +76,7 @@ target_sources(FW4 PRIVATE
 	Source/WebEditor.cpp Source/WebEditor.h
 	Source/RomLibrary.cpp Source/RomLibrary.h
 	Source/MidiMap.cpp Source/MidiMap.h
-	Source/UpdateCheck.h Source/FamilyLinks.h
+	Source/UpdateCheck.h Source/FamilyLinks.h Source/SupportNote.h
 	Source/Resampler.h)
 
 # the editor page (ui/index.html) is compiled in
