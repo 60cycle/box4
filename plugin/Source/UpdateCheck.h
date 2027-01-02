@@ -56,10 +56,11 @@ public:
 		return 0;
 	}
 
+	static constexpr const char* kReleases = "https://github.com/60cycle/box4/releases/";	// the only pages it opens
+
 private:
 	// the latest release that is neither a draft nor a pre-release
 	static constexpr const char* kApi = "https://api.github.com/repos/60cycle/box4/releases/latest";
-	static constexpr const char* kReleases = "https://github.com/60cycle/box4/releases/";	// the only pages it opens
 	static constexpr juce::int64 kInterval = 24 * 60 * 60 * 1000;
 
 	static juce::File file() { return RomLibrary::folder().getSiblingFile("update.json"); }
