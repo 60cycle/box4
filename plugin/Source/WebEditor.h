@@ -1,7 +1,7 @@
 #pragma once
 // The editor as the HTML page in ui/index.html, shown in a JUCE 8 WebView. The bridge contract is in the
 // page's script: UI → host events "box4" {type: param|gesture|model|input|switch|pedal|expression|exprGesture|learn|
-// forget|latching|invert|fullRange|learnDone|midiDefaults|unit|addRoms|romData|romDone|openUpdate|skipUpdate},
+// forget|latching|invert|fullRange|learnDone|midiDefaults|unit|addRoms|romData|romDone|openUpdate|skipUpdate|openLink},
 // host → UI events "box4" {fn, args} calling window.box4.<fn>(...args).
 
 #include <array>

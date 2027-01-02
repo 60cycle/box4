@@ -1,4 +1,22 @@
-# Box4
+<p align="center">
+  <a href="https://github.com/60cycle"><picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/60-cycle-logo-light.svg">
+    <img src="docs/60-cycle-logo-dark.svg" alt="60 Cycle" width="200">
+  </picture></a>
+</p>
+
+<h1 align="center">Box4</h1>
+
+<p align="center">
+  <b>Runs the original DL4, MM4 and FM4 firmware on an emulated 8051 + DSP56300.</b><br>
+  VST3, Audio Unit and standalone app for Windows, macOS and Linux. Bring your own firmware.
+</p>
+
+<p align="center">
+  <a href="https://github.com/60cycle/box4/releases/latest"><img src="https://img.shields.io/github/v/release/60cycle/box4?color=b87718" alt="Latest release"></a>
+  <a href="#legal"><img src="https://img.shields.io/badge/license-AGPL--3.0-b87718" alt="License: AGPL-3.0"></a>
+  <a href="https://ko-fi.com/patrickiel"><img src="https://img.shields.io/badge/Ko--fi-support-b87718?logo=ko-fi&logoColor=white" alt="Support on Ko-fi"></a>
+</p>
 
 An audio plugin (VST3, Audio Unit on macOS, and standalone app) that runs the original firmware of three classic 4-button stompboxes: a delay, a modulation and a filter pedal. It doesn't model the sound; it runs the pedal's own program, so the sound is the pedal's.
 
@@ -22,40 +40,56 @@ https://github.com/user-attachments/assets/b45ee04c-2ee2-4128-a9f6-e96d081a50ad
 
 The pedal's face is drawn by the system's web view: WebView2 on Windows (part of Windows 11, and on nearly every Windows 10), WebKitGTK on Linux (`libwebkit2gtk-4.1` or `-4.0`). Where it is missing the plugin still works, with a plainer window.
 
+## Install
+
+Copy `Box4.vst3` to your VST3 folder:
+- Linux: `~/.vst3`
+- Windows: `C:\Program Files\Common Files\VST3`
+- macOS: `~/Library/Audio/Plug-Ins/VST3`
+
+For Logic, GarageBand and other hosts that load Audio Units, copy `Box4.component` to `~/Library/Audio/Plug-Ins/Components` instead. They find it the next time they start.
+
+Or run the standalone `Box4` app.
+
+macOS blocks downloads that are not signed with a paid Apple developer certificate, and Box4 is not. Allow it once in the Terminal, after copying it:
+
+```
+xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/VST3/Box4.vst3
+```
+
+For the Audio Unit and the app, the same with the path to `Box4.component` or `Box4.app`.
+
+## Add your firmware
+
+Open the plugin and drag the image onto it, or click **Choose files…**. Later, **Add firmware…** in the settings (the button at the top right) adds more.
+- A single `.bin`, a whole folder or a `.zip` all work; the plugin finds the images inside.
+- Each file is checked by SHA-256. Only these images are accepted:
+
+  | Pedal | Version | SHA-256 |
+  |---|---|---|
+  | DL4 | 1.03 | `821eac30cd04b05d3a76b717f95bbb8f06892deb25b7aec285296ce27872ab07` |
+  | MM4 | 1.0 | `fc4a5eeb00133c732254fc5883f1489b7beda0c385bd28ab1825a36a502cadc3` |
+  | FM4 | 1.0 | `278b4cd6dbe9c27699845f8d4220b8a797449465c32def7467184fc72575d04c` |
+
+- You only do this once. Accepted images are copied to a private folder on your computer and found again by every instance and project:
+  - Linux: `~/.config/Box4/roms`
+  - Windows: `%APPDATA%\Box4\roms`
+  - macOS: `~/Library/Box4/roms`
+
+### Getting the firmware image (from your own pedal)
+
+The firmware is a 64 KB EPROM (27C512 type, 28-pin, in a socket) on the pedal's main board.
+
+1. Unplug the pedal, open the bottom plate and lift the chip carefully out of its socket. Note which way it faces.
+2. Read it with any EPROM programmer (TL866, T48 or similar) as a **27C512** and save the result as a `.bin` file.
+3. Put the chip back the same way round.
+
+If the plugin says *unknown image*, the read was probably bad (check the chip type and the pins' contact) or your pedal has a version that hasn't been tested. The message shows the file's SHA-256.
+
 ## Using it
 
-1. **Install.** Copy `Box4.vst3` to your VST3 folder:
-   - Linux: `~/.vst3`
-   - Windows: `C:\Program Files\Common Files\VST3`
-   - macOS: `~/Library/Audio/Plug-Ins/VST3`
-
-   For Logic, GarageBand and other hosts that load Audio Units, copy `Box4.component` to `~/Library/Audio/Plug-Ins/Components` instead. They find it the next time they start.
-
-   Or run the standalone `Box4` app.
-
-   macOS blocks downloads that are not signed with a paid Apple developer certificate, and Box4 is not. Allow it once in the Terminal, after copying it:
-
-   ```
-   xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/VST3/Box4.vst3
-   ```
-
-   For the Audio Unit and the app, the same with the path to `Box4.component` or `Box4.app`.
-2. **Add your firmware.** Open the plugin and drag the image onto it, or click **Choose files…**. Later, **Add firmware…** in the settings (the button at the top right) adds more.
-   - A single `.bin`, a whole folder or a `.zip` all work; the plugin finds the images inside.
-   - Each file is checked by SHA-256. Only these images are accepted:
-
-     | Pedal | Version | SHA-256 |
-     |---|---|---|
-     | DL4 | 1.03 | `821eac30cd04b05d3a76b717f95bbb8f06892deb25b7aec285296ce27872ab07` |
-     | MM4 | 1.0 | `fc4a5eeb00133c732254fc5883f1489b7beda0c385bd28ab1825a36a502cadc3` |
-     | FM4 | 1.0 | `278b4cd6dbe9c27699845f8d4220b8a797449465c32def7467184fc72575d04c` |
-
-   - You only do this once. Accepted images are copied to a private folder on your computer and found again by every instance and project:
-     - Linux: `~/.config/Box4/roms`
-     - Windows: `%APPDATA%\Box4\roms`
-     - macOS: `~/Library/Box4/roms`
-3. **Pick the pedal** with the DL4 / MM4 / FM4 buttons at the top left. A pedal with no image yet shows **+**: click it to add one.
-4. **Play.** Everything works as on the pedal:
+1. **Pick the pedal** with the DL4 / MM4 / FM4 buttons at the top left. A pedal with no image yet shows **+**: click it to add one.
+2. **Play.** Everything works as on the pedal:
    - Turn the selector to choose a model.
    - Press **A**, **B** or **C** (MM4 and FM4: also **D**) to switch the effect on with that preset. The selector and knobs move to the preset's settings. Press the lit one again to switch the effect off (bypassed signal passes through).
    - Hold a preset switch for 3 seconds to store the sound you hear in that preset. Its LED flashes when it is stored.
@@ -75,7 +109,7 @@ A project saves all of this for the three pedals, and which one is chosen. It ne
 
 The plugin also remembers how you left the pedals when no project restores them: a new instance, or the standalone app after a restart, starts with the pedal you used last and all three as they were. This is kept in `Box4.settings` (on Windows `Box4.plugin.settings`), in the folder that holds `roms`.
 
-## Expression pedal
+### Expression pedal
 
 The pedals have an expression pedal input, and Box4 has a pedal for it beside the box: the **treadle** on the right.
 
@@ -86,7 +120,7 @@ The pedals have an expression pedal input, and Box4 has a pedal for it beside th
 - The knobs show what plays: when the pedal moves, a knob whose heel and toe settings differ turns with it. Take hold of a knob while the treadle is between heel and toe, and the treadle goes to the end whose setting that knob sets (heel from its lower half, toe from its upper half), so that the knob shows what you hear as you turn it.
 - The pedal's position is a parameter (**Expression**), so the host can automate it, and so is **Expression Pedal** (plugged in or not). Both are saved with the project, and so are the toe-down settings of each pedal.
 
-## MIDI
+### MIDI
 
 A MIDI foot controller can work the four switches, the expression pedal and the knobs. In the standalone app, choose the MIDI input under **Options**; in a DAW, route a MIDI track to Box4. The Audio Unit takes no MIDI: as a MIDI effect, Logic would no longer find it in projects made with earlier versions. Use the VST3 for MIDI there, or the host's automation of the parameters.
 
@@ -103,16 +137,6 @@ Out of the box, on any MIDI channel:
 - **Expression pedal range:** not every MIDI pedal sends all of 0 to 127. Right-click the treadle, choose **Learn MIDI pedal and its range…**, then rock your pedal from heel to toe and back and hold it still; Box4 takes the controller it sends and the lowest and highest values as heel and toe (Enter ends it at once). **Invert** is for a pedal that sends its highest value at heel; **Full range** forgets a learned range. Knobs have **Invert** too.
 - A switch's CC is held down while the value is 64 or more and lets go below that, as your foot on the pedal's own switch, so holding it 3 seconds stores a preset. Some foot controllers send one message per press, or on and off on alternate presses: for those, tick **Latching switch** in the menu, and every message is one press. Learning a switch sets this for you: press and let go, and Box4 sees which kind it is.
 - The MIDI settings are the same for every instance and project, and are kept in the same settings file.
-
-## Getting the firmware image (from your own pedal)
-
-The firmware is a 64 KB EPROM (27C512 type, 28-pin, in a socket) on the pedal's main board.
-
-1. Unplug the pedal, open the bottom plate and lift the chip carefully out of its socket. Note which way it faces.
-2. Read it with any EPROM programmer (TL866, T48 or similar) as a **27C512** and save the result as a `.bin` file.
-3. Put the chip back the same way round.
-
-If the plugin says *unknown image*, the read was probably bad (check the chip type and the pins' contact) or your pedal has a version that hasn't been tested. The message shows the file's SHA-256.
 
 ## Updates
 
@@ -160,3 +184,10 @@ The results are in `plugin/build/FW4_artefacts/Release/`: the VST3 and the stand
 - **Third-party components:** listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). If you pass a binary on, include its `licenses` folder; `plugin/collect-licenses.sh <folder>` creates it.
 - **Firmware:** none is included or downloaded. The firmware is © its owner; use an image read from a pedal you own.
 - **Trademarks:** Line 6, DL4, MM4 and FM4 are trademarks of Yamaha Guitar Group, Inc., named here only to say which firmware the plugin runs. Box4 is an independent project, not affiliated with or endorsed by Yamaha Guitar Group or Line 6. VST is a registered trademark of Steinberg Media Technologies GmbH.
+
+## 60 Cycle
+
+Box4 is part of [60 Cycle](https://github.com/60cycle): free audio plugins and guitar rigs. Its siblings run original firmware too:
+
+- [Redbean](https://github.com/60cycle/redbean): a guitar amp modeler, from the PODxt firmware.
+- [Echo Dock](https://github.com/60cycle/echodock): a delay, from the Echo Park DSP program.

@@ -1,6 +1,7 @@
 #include "WebEditor.h"
 
 #include "BinaryData.h"
+#include "FamilyLinks.h"
 #include "RomLibrary.h"
 
 #if JUCE_LINUX || JUCE_BSD
@@ -11,8 +12,8 @@ namespace
 {
 	// The page has two layouts, wide (selector and knobs side by side) and narrow (knobs under the selector), and
 	// takes the one that comes out larger in the window, scaled to fit: these are their sizes, margin included
-	// (LAYOUTS in ui/index.html). The window opens wide, at 80%, and may take any shape
-	constexpr int g_wideW = 1152, g_wideH = 642, g_narrowH = 792;
+	// (LAYOUTS in ui/index.html), without the bar over them, which does not scale (BAR there). The window opens wide, at 80%, and may take any shape
+	constexpr int g_wideW = 1152, g_wideH = 578, g_narrowH = 728, g_barH = 44;
 
 
 	std::vector<std::byte> pageBytes()
@@ -84,6 +85,7 @@ Fw4WebEditor::Fw4WebEditor(Fw4Processor& _p) : AudioProcessorEditor(_p), m_proc(
 	m_browser = std::make_unique<Browser>(options(*this), [this]
 	{
 		m_loaded = true;
+		call("setVersion", {JucePlugin_VersionString});
 		pushAll();
 	});
 	addAndMakeVisible(*m_browser);
@@ -91,8 +93,8 @@ Fw4WebEditor::Fw4WebEditor(Fw4Processor& _p) : AudioProcessorEditor(_p), m_proc(
 	setResizable(true, true);
 	// below ~66% the text gets too small to read, even with the page enlarging it at small sizes: at the smallest
 	// window the wide layout still comes out at that
-	setResizeLimits(g_wideW * 2 / 3, g_wideH * 2 / 3, g_wideW * 2, g_narrowH * 2);
-	setSize(g_wideW * 4 / 5, g_wideH * 4 / 5);
+	setResizeLimits(g_wideW * 2 / 3, g_wideH * 2 / 3 + g_barH, g_wideW * 2, g_narrowH * 2 + g_barH);
+	setSize(g_wideW * 4 / 5, g_wideH * 4 / 5 + g_barH);
 
 	m_browser->goToURL(juce::WebBrowserComponent::getResourceProviderRoot());
 	startTimerHz(30);
@@ -323,6 +325,11 @@ void Fw4WebEditor::onUiEvent(const juce::var& _msg)
 	else if (type == "skipUpdate")
 	{
 		m_updates->skip();
+	}
+	else if (type == "openLink")
+	{
+		if (const auto url = familyLink(_msg["id"].toString(), "box4"); !url.isEmpty())
+			url.launchInDefaultBrowser();
 	}
 }
 

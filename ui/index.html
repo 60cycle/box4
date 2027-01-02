@@ -9,6 +9,86 @@
   Bridge to the host: see the end of the script.
 -->
 <style>
+/* 60 Cycle family: begin. The same block in redbean, echodock and box4: change it in one, copy it to the others.
+   The bar, its menu and the About panel. Colours and sizes are the 60 Cycle look (PedalLab's tokens): near-black and
+   quiet, and one lit colour, amber, for what is on or to be pressed. Everything is prefixed sc-. */
+:root { --sc-bar: 44px; --sc-amber: #eaa03c; --sc-text: #e9e4d8; --sc-dim: #8f8f94; --sc-ink: #141415; --sc-panel: #222224;
+  --sc-hover: #2e2e31; --sc-line: #3a3a3d; --sc-sans: system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif; }
+.sc-bar, .sc-bar *, .sc-about, .sc-about * { box-sizing: border-box; }
+.sc-bar { position: absolute; z-index: 30; left: 0; right: 0; top: 0; height: var(--sc-bar); display: flex; align-items: center; gap: 8px;
+  padding: 0 8px 0 14px; background: var(--sc-ink); border-bottom: 1px solid #000; color: var(--sc-dim); font: 13px/1.2 var(--sc-sans); white-space: nowrap; }
+.sc-id { display: flex; align-items: center; gap: 9px; flex: none; margin-right: 8px; padding: 0; border: 0; background: none; color: var(--sc-text);
+  font: 700 15px/1 var(--sc-sans); cursor: pointer; }
+.sc-id svg { width: 24px; height: 24px; }
+.sc-status { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.sc-btn { flex: none; display: inline-flex; align-items: center; gap: 8px; height: 30px; padding: 0 12px; border: 1px solid var(--sc-line); border-radius: 6px;
+  background: transparent; color: var(--sc-text); font: inherit; cursor: pointer; }
+.sc-btn svg { width: 16px; height: 16px; flex: none; }
+.sc-btn:hover { border-color: var(--sc-dim); }
+.sc-btn.on { border-color: var(--sc-amber); color: var(--sc-amber); }
+.sc-btn:disabled { opacity: .35; pointer-events: none; }
+.sc-gear { flex: none; display: grid; place-items: center; width: 34px; height: 34px; padding: 0; border: 0; background: none; color: var(--sc-text); cursor: pointer; }
+.sc-gear:hover, .sc-gear.on { color: var(--sc-amber); }
+.sc-gear svg { width: 20px; height: 20px; }
+.sc-bar :focus-visible, .sc-about :focus-visible { outline: 2px solid var(--sc-amber); outline-offset: 1px; }
+.sc-update { flex: none; display: flex; height: 30px; border-radius: 6px; background: var(--sc-amber); overflow: hidden; }
+.sc-update[hidden] { display: none; }
+.sc-update button { border: 0; background: none; color: var(--sc-ink); font: 600 13px/1 var(--sc-sans); padding: 0 6px 0 12px; cursor: pointer; }
+.sc-update button + button { padding: 0 11px 0 6px; font-size: 16px; }
+.sc-update button:hover { background: rgba(255,255,255,.22); }
+.sc-menu { position: absolute; z-index: 31; right: 8px; top: calc(var(--sc-bar) + 4px); width: 340px; max-width: calc(100vw - 16px);
+  max-height: calc(100vh - var(--sc-bar) - 12px); overflow: auto; padding: 6px 0; border: 1px solid var(--sc-line); border-radius: 8px;
+  background: var(--sc-panel); box-shadow: 0 12px 32px rgba(0,0,0,.5); color: var(--sc-text); font: 13.5px/1.3 var(--sc-sans); white-space: normal; }
+.sc-menu[hidden] { display: none; }
+.sc-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 9px 16px; }
+.sc-row b { display: block; font-weight: 600; }
+.sc-row b + span { display: block; margin-top: 2px; color: var(--sc-dim); font-size: 12px; line-height: 1.35; }
+.sc-item { display: flex; align-items: center; gap: 10px; width: calc(100% - 8px); height: 34px; margin: 0 4px; padding: 0 12px; border: 0; border-radius: 4px;
+  background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.sc-item:hover { background: var(--sc-hover); }
+.sc-item.off { opacity: .35; pointer-events: none; }
+.sc-item .k { margin-left: auto; color: var(--sc-dim); font-size: 12px; }
+.sc-item svg { width: 16px; height: 16px; flex: none; }
+.sc-sep { height: 1px; margin: 6px 0; background: var(--sc-line); }
+.sc-switch { appearance: none; -webkit-appearance: none; position: relative; flex: none; width: 36px; height: 20px; margin: 0; border-radius: 10px;
+  background: var(--sc-ink); border: 1px solid var(--sc-line); cursor: pointer; }
+.sc-switch::after { content: ""; position: absolute; left: 2px; top: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--sc-dim); }
+.sc-switch:checked { background: var(--sc-amber); border-color: var(--sc-amber); }
+.sc-switch:checked::after { left: 18px; background: var(--sc-ink); }
+
+.sc-about { position: fixed; z-index: 50; inset: 0; display: flex; padding: 12px; overflow: auto; background: rgba(8,8,9,.66); font: 13.5px/1.45 var(--sc-sans); color: var(--sc-text); }
+.sc-about[hidden] { display: none; }
+.sc-card { position: relative; width: 660px; max-width: 100%; margin: auto; border: 1px solid var(--sc-line); border-radius: 8px; background: var(--sc-panel);
+  box-shadow: 0 12px 32px rgba(0,0,0,.5); }
+.sc-close { position: absolute; right: 8px; top: 8px; width: 32px; height: 32px; border: 0; background: none; color: var(--sc-dim); font: 20px/1 var(--sc-sans); cursor: pointer; }
+.sc-close:hover { color: var(--sc-text); }
+.sc-cols { display: grid; grid-template-columns: 1fr 1fr; }
+.sc-cols > div { padding: 20px 20px 14px; }
+.sc-cols > div + div { border-left: 1px solid var(--sc-line); }
+.sc-prod { display: flex; align-items: center; gap: 12px; }
+.sc-prod svg { width: 44px; height: 44px; flex: none; }
+.sc-prod b { display: block; font-size: 19px; line-height: 1.2; }
+.sc-prod span { color: var(--sc-dim); font-size: 12.5px; }
+.sc-about p { margin: 12px 0; }
+.sc-logo { display: block; height: 28px; margin: 2px 0 13px; }
+.sc-links { margin: 0 -8px; }
+.sc-links button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 32px; padding: 0 8px; border: 0; border-radius: 4px; background: none;
+  color: var(--sc-text); font: inherit; text-align: left; cursor: pointer; }
+.sc-links button:hover { background: var(--sc-hover); }
+.sc-links span { margin-left: auto; color: var(--sc-dim); font-size: 12px; }
+.sc-links .lit, .sc-links .lit span { color: var(--sc-amber); }
+.sc-links.fam button { min-height: 46px; }
+.sc-links.fam svg { width: 32px; height: 32px; flex: none; }
+.sc-links.fam div { line-height: 1.3; }
+.sc-links.fam small { display: block; color: var(--sc-dim); font-size: 12px; }
+.sc-links.fam [aria-current] { cursor: default; background: var(--sc-ink); }
+.sc-legal { padding: 12px 20px 16px; border-top: 1px solid var(--sc-line); color: var(--sc-dim); font-size: 11.5px; line-height: 1.5; }
+.sc-legal p { margin: 0 0 6px; }
+.sc-legal p:last-child { margin: 0; }
+@media (max-width: 600px) { .sc-cols { grid-template-columns: 1fr; } .sc-cols > div + div { border-left: 0; border-top: 1px solid var(--sc-line); } }
+/* a small window: the icon stands for the name, and the buttons stay whole */
+@media (max-width: 560px) { .sc-id span { display: none; } .sc-bar { gap: 6px; padding: 0 4px 0 10px; } .sc-btn { padding: 0 9px; } }
+/* 60 Cycle family: end */
 :root { --enc: #3d7a3a; --enc-dark: #2c5c2a; --ink: #f3f1ea; --bg: #17181a; --muted: #8a8d93; }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); overflow: hidden;
@@ -16,17 +96,14 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); 
 /* Two layouts, and the page takes the one that comes out larger in the window (fit() at the end of the script):
    wide, as on the pedals (selector and knobs side by side), and narrow, for narrower windows (knobs under the
    selector). Each lays out at its own size and scales to fit */
-#stage { position: absolute; left: 50%; top: 50%; width: 1112px; height: 612px; transform-origin: 50% 50%;
+#stage { position: absolute; left: 50%; top: calc(50% + var(--sc-bar) / 2); width: 1112px; height: 548px; transform-origin: 50% 50%;
   display: flex; flex-direction: column; gap: 12px; }
-body.narrow #stage { width: 832px; height: 762px; }
+body.narrow #stage { width: 832px; height: 698px; }
 /* the pedal, and the expression pedal beside it */
 #main { position: relative; flex: 1; min-height: 0; display: flex; gap: 14px; }
 
 /* The bar above the pedal: the pedals at the left, the pedal's state in the middle (the display), then MIDI and the
    settings. Every control in it is a fixed height with its text in a span, centred on its capitals (end of the style) */
-#bar { position: relative; z-index: 6; height: 52px; flex: none; display: flex; align-items: center; gap: 10px; padding: 0 2px;
-  color: var(--muted); font-size: calc(14px * var(--m, 1)); white-space: nowrap; }
-#bar .name { color: var(--ink); font-weight: 700; letter-spacing: .12em; font-size: calc(16px * var(--m, 1)); margin-right: 6px; }
 .btn { display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 12px; border: 1px solid #34363a; border-radius: 6px;
   background: transparent; color: var(--ink); font: inherit; cursor: pointer; white-space: nowrap; }
 .btn:hover { border-color: #5a5d63; background: rgba(255,255,255,.03); }
@@ -34,22 +111,22 @@ body.narrow #stage { width: 832px; height: 762px; }
 .btn:disabled { opacity: .35; pointer-events: none; }
 .btn svg, .units svg, .mi svg { width: 16px; height: 16px; flex: none; }
 /* the pedals: one each, in its colour; one with no image yet offers to add it */
-.units { display: flex; gap: 3px; padding: 3px; border-radius: 9px; background: #0f1012; border: 1px solid #2c2e32; }
-.units button { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px; border: 0; border-radius: 6px; background: transparent;
+.units { display: flex; gap: 3px; padding: 3px; border-radius: 7px; background: #0b0a09; border: 1px solid var(--sc-line); }
+.units button { display: flex; align-items: center; gap: 8px; height: 26px; padding: 0 12px; border: 0; border-radius: 6px; background: transparent;
   color: var(--muted); font: inherit; letter-spacing: .05em; cursor: pointer; }
 .units button .c { width: 10px; height: 10px; border-radius: 3px; flex: none; }
 .units button:hover { color: var(--ink); }
 .units button.on { background: #2a2c30; color: var(--ink); box-shadow: inset 0 1px 0 rgba(255,255,255,.06), 0 1px 3px rgba(0,0,0,.5); }
-.units button.add { height: 30px; border: 1px dashed #44474c; color: #6a6d73; }
+.units button.add { height: 26px; border: 1px dashed #44474c; color: #6a6d73; }
 .units button.add:hover { color: var(--ink); border-color: var(--muted); }
 body.narrow .units button { padding: 0 9px; }
 /* The display: the pedal's state and what the switches do about it, or a passing note in their place (import results,
    MIDI learn). The state is as wide as the longest it can be (hidden .sz copies set the size), so the hint never moves */
-#display { flex: 1 1 auto; min-width: 0; max-width: 470px; height: 40px; margin: 0 auto; display: flex; align-items: center; gap: 12px; padding: 0 14px;
-  border-radius: 8px; background: #0b0c0d; border: 1px solid #25272a; box-shadow: inset 0 2px 6px rgba(0,0,0,.6); }
+#display { flex: 1 1 auto; min-width: 0; max-width: 470px; height: 34px; font-size: 13px; margin: 0 auto; display: flex; align-items: center; gap: 12px; padding: 0 14px;
+  border-radius: 6px; background: #0b0a09; border: 1px solid #4a4238; box-shadow: inset 0 2px 6px rgba(0,0,0,.6); }
 #display .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: #3b3d42; }
 #display .dot.on { background: #ff3b2f; box-shadow: 0 0 8px rgba(255,59,47,.6); }
-#display .dot.edit { background: #ffb02e; box-shadow: 0 0 8px rgba(255,176,46,.6); }
+#display .dot.edit { background: var(--sc-amber); box-shadow: 0 0 8px rgba(234,160,60,.6); }
 #state { display: inline-grid; flex: none; color: var(--ink); font-weight: 700; letter-spacing: .03em; }
 #state > * { grid-area: 1 / 1; }
 body.narrow #state .sz { display: none; }	/* narrow: room for the hint before a steady place for it */
@@ -60,41 +137,17 @@ body.narrow #state .sz { display: none; }	/* narrow: room for the hint before a 
 #display.noting #note { display: -webkit-box; }
 #display.noting > :not(#note) { display: none; }
 #display:not(.show) > :not(#note) { visibility: hidden; }
-#display.mapping { border-color: rgba(255,176,46,.5); }
-/* a newer release is out: the plugin found it (see plugin/Source/UpdateCheck.h). Light on dark, so that it is seen:
-   the left part opens the release page, the x skips that version */
-#update { display: flex; flex: none; height: 28px; border-radius: 14px; background: var(--ink); overflow: hidden; }
-#update[hidden] { display: none; }
-#update button { display: flex; align-items: center; border: 0; background: none; color: var(--bg); font: inherit; font-size: calc(13px * var(--m, 1));
-  font-weight: 600; padding: 0 6px 0 12px; cursor: pointer; }
-#update #updateSkip { padding: 0 10px 0 4px; opacity: .55; font-size: 16px; }
-#update button:hover { opacity: 1; background: #fff; }
+#display.mapping { border-color: rgba(234,160,60,.5); }
 /* MIDI: the map, and a light that blinks as MIDI comes in */
 #midiBtn .dot { width: 8px; height: 8px; border-radius: 50%; background: #3b3d42; transition: background .3s, box-shadow .3s; }
-#midiBtn .dot.flash { background: #ffb02e; box-shadow: 0 0 8px 1px rgba(255,176,46,.8); transition: none; }
-#midiBtn.on { background: #ffb02e; border-color: #ffb02e; color: #1a1406; }
-#midiBtn.on .dot { background: #1a1406; box-shadow: none; }
-#setBtn.on { background: #2a2c30; border-color: #4a4d52; }
-/* settings: what is set once, behind one button */
-#settings { position: absolute; z-index: 30; right: 0; top: 50px; width: 340px; padding: 6px 0; border-radius: 10px; background: #1b1c1f;
-  border: 1px solid #36383d; box-shadow: 0 18px 40px rgba(0,0,0,.6); color: var(--ink); white-space: normal; font-size: 14px; }
-#settings[hidden] { display: none; }
-#settings .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 16px; }
-#settings .row b { display: block; font-weight: 600; }
-#settings .row .l span { display: block; margin-top: 3px; font-size: 12px; color: var(--muted); line-height: 1.35; }
-#settings .sep { height: 1px; background: #2c2e32; margin: 6px 0; }
-#settings .mi { display: flex; align-items: center; gap: 10px; padding: 0 16px; height: 36px; cursor: pointer; }
-#settings .mi:hover { background: #26282b; }
-#settings .mi.off { opacity: .4; pointer-events: none; }
-#settings .mi .k { margin-left: auto; color: #6a6d73; font-size: 12px; }
-#settings .ver { padding: 6px 16px 4px; font-size: 12px; color: #6a6d73; }
+#midiBtn .dot.flash { background: var(--sc-amber); box-shadow: 0 0 8px 1px rgba(234,160,60,.8); transition: none; }
 .seg { display: inline-flex; flex: none; padding: 2px; border-radius: 7px; background: #0f1012; border: 1px solid #2f3135; }
 .seg button { display: flex; align-items: center; height: 28px; border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 13px;
   padding: 0 11px; border-radius: 5px; cursor: pointer; white-space: nowrap; }
 .seg button:hover { color: var(--ink); }
-.seg button.on { background: #2a2c30; color: var(--ink); box-shadow: inset 0 1px 0 rgba(255,255,255,.06), 0 1px 3px rgba(0,0,0,.4); }
+.seg button.on { background: var(--sc-hover); color: var(--ink); box-shadow: inset 0 1px 0 rgba(255,255,255,.06), 0 1px 3px rgba(0,0,0,.4); }
 /* first time: a pointer to MIDI (the plugin says when) */
-#coach { position: absolute; z-index: 25; right: 30px; top: 58px; width: 310px; padding: 14px 16px 12px; border-radius: 10px; background: #f1efe7;
+#coach { position: absolute; z-index: 25; right: 14px; top: 54px; width: 310px; padding: 14px 16px 12px; border-radius: 10px; background: #f1efe7;
   color: #1a1b1e; box-shadow: 0 16px 36px rgba(0,0,0,.55); font-size: 13px; line-height: 1.45; white-space: normal; }
 #coach::before { content: ""; position: absolute; top: -7px; right: 62px; width: 14px; height: 14px; background: #f1efe7; transform: rotate(45deg); }
 #coach[hidden] { display: none; }
@@ -160,7 +213,7 @@ body.narrow .foot .sub { letter-spacing: .02em; }
   box-shadow: inset 0 1px 2px rgba(0,0,0,.6), 0 0 0 2px rgba(0,0,0,.25); }
 .led.red { background: #ff3b2f; box-shadow: 0 0 10px 2px rgba(255,59,47,.55), inset 0 -1px 2px rgba(0,0,0,.3); }
 .led.green { background: #5cff4a; box-shadow: 0 0 10px 2px rgba(92,255,74,.5), inset 0 -1px 2px rgba(0,0,0,.3); }
-.led.amber { background: #ffb02e; box-shadow: 0 0 10px 2px rgba(255,176,46,.5), inset 0 -1px 2px rgba(0,0,0,.3); }
+.led.amber { background: var(--sc-amber); box-shadow: 0 0 10px 2px rgba(234,160,60,.5), inset 0 -1px 2px rgba(0,0,0,.3); }
 .sw { width: 64px; height: 64px; margin: 0 auto; border-radius: 50%; cursor: pointer; touch-action: none;
   background: radial-gradient(circle at 45% 35%, #f4f4f4 0, #b9bcc0 45%, #7d8085 100%);
   box-shadow: 0 0 0 5px #9a9da2, 0 0 0 7px rgba(0,0,0,.3), 0 6px 10px rgba(0,0,0,.45); }
@@ -206,33 +259,33 @@ body.narrow .foot .sub { letter-spacing: .02em; }
 #menu .mi.off { opacity: .4; pointer-events: none; }
 #menu .mi.on::before { content: "\2713"; position: absolute; left: 13px; }
 #menu .sep { height: 1px; margin: 4px 0; background: #2c2e32; }
-@keyframes learn { 50% { outline-color: rgba(255,176,46,.25); } }
-.learning { outline: 3px solid #ffb02e; outline-offset: 6px; animation: learn 1s ease-in-out infinite; }
+@keyframes learn { 50% { outline-color: rgba(234,160,60,.25); } }
+.learning { outline: 3px solid var(--sc-amber); outline-offset: 6px; animation: learn 1s ease-in-out infinite; }
 .knob.learning, .sw.learning { border-radius: 50%; }
 
 /* MIDI map: every switch, knob and the treadle shows what works it, and a click learns. The rest of the face dims */
 .chip { position: absolute; z-index: 4; pointer-events: none; height: 22px; padding: 0 8px; display: flex; align-items: center; border-radius: 11px;
   font-size: calc(12px * var(--m, 1)); font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums;
-  background: #2b2312; color: #ffb02e; border: 1px solid rgba(255,176,46,.45); }
+  background: #2b2312; color: var(--sc-amber); border: 1px solid rgba(234,160,60,.45); }
 .chip.none { background: rgba(15,16,18,.55); color: #c8c6bf; border: 1px dashed rgba(243,241,234,.4); }
 body:not(.mapping) .chip { display: none; }
 .mapping #sel, .mapping .rule, .mapping #unitname, .mapping .foot .sub, .mapping .led, .mapping .cell .val, .mapping .knob .tick { opacity: .3; }
 .mapping .knob, .mapping .sw, .mapping #tread { cursor: pointer; }
-.mapping .knob:hover, .mapping .sw:hover { outline: 2px dashed #ffb02e; outline-offset: 7px; border-radius: 50%; }
-.mapping #tread:hover { outline: 2px dashed #ffb02e; outline-offset: 5px; }
+.mapping .knob:hover, .mapping .sw:hover { outline: 2px dashed var(--sc-amber); outline-offset: 7px; border-radius: 50%; }
+.mapping #tread:hover { outline: 2px dashed var(--sc-amber); outline-offset: 5px; }
 #banner { position: absolute; z-index: 10; left: 50%; top: -9px; transform: translateX(-50%); display: none; align-items: center; gap: 14px; height: 40px;
-  padding: 0 6px 0 16px; border-radius: 20px; background: #221a0b; border: 1px solid rgba(255,176,46,.55); color: #ffd690; white-space: nowrap;
+  padding: 0 6px 0 16px; border-radius: 20px; background: #221a0b; border: 1px solid rgba(234,160,60,.55); color: #ffd690; white-space: nowrap;
   box-shadow: 0 10px 24px rgba(0,0,0,.5); font-size: calc(13px * var(--m, 1)); }
 .mapping #banner { display: flex; }
-#banner .btn { height: 28px; border-color: rgba(255,176,46,.4); color: #ffd690; }
-#banner .btn.done { background: #ffb02e; color: #1a1406; border-color: #ffb02e; font-weight: 600; }
+#banner .btn { height: 28px; border-color: rgba(234,160,60,.4); color: #ffd690; }
+#banner .btn.done { background: var(--sc-amber); color: #1a1406; border-color: var(--sc-amber); font-weight: 600; }
 
 /* hovering a control: what it does, and what MIDI works it */
 #tip { position: fixed; z-index: 40; pointer-events: none; max-width: 300px; padding: 7px 10px; border-radius: 7px; background: #0d0e10;
   border: 1px solid #34363a; font-size: 12px; line-height: 1.4; color: #c8c6bf; box-shadow: 0 8px 18px rgba(0,0,0,.5); opacity: 0; transition: opacity .1s; }
 #tip.show { opacity: 1; transition-delay: .5s; }
 #tip .m { display: block; margin-top: 3px; color: var(--muted); }
-#tip .m b { color: #ffb02e; font-weight: 600; }
+#tip .m b { color: var(--sc-amber); font-weight: 600; }
 .mapping #tip { display: none; }
 
 /* no image installed yet */
@@ -253,18 +306,6 @@ body.dragging #drop .box b.over { display: block; margin: 0; }
 body.preview #drop .close { display: block; }
 #drop .box .small { color: var(--muted); font-size: calc(13px * var(--m, 1)); margin-top: 18px; }
 
-/* about: copyright, licence, no warranty, trademarks */
-#legal { display: none; position: absolute; inset: 0; z-index: 5; align-items: center; justify-content: center; background: rgba(10,11,12,.62); border-radius: 10px; }
-#legal.open { display: flex; }
-#legal .box { position: relative; max-width: 640px; padding: 26px 34px 24px; background: #1b1c1f; border: 1px solid #3a3c41; border-radius: 8px;
-  line-height: 1.5; font-size: calc(15px * var(--m, 1)); box-shadow: 0 18px 40px rgba(0,0,0,.5); }
-#legal .box b { display: block; font-size: calc(18px * var(--m, 1)); letter-spacing: .1em; margin-bottom: 4px; }
-#legal .box p { margin: 10px 0 0; }
-#legal .box .src { user-select: text; -webkit-user-select: text; }
-#legal .box .small { color: var(--muted); font-size: calc(13px * var(--m, 1)); }
-#legal .close { position: absolute; top: 8px; right: 10px; border: 0; background: none; color: var(--muted);
-  font-size: 20px; line-height: 1; padding: 4px 6px; cursor: pointer; }
-#legal .close:hover { color: #fff; }
 /* asking before the stored presets go: a factory reset */
 #confirm { display: none; position: absolute; inset: 0; z-index: 7; align-items: center; justify-content: center; background: rgba(10,11,12,.62); border-radius: 10px; }
 #confirm.open { display: flex; }
@@ -282,7 +323,7 @@ body.preview #drop .close { display: block; }
    ascent and descent place the capitals, and Nimbus Sans, which Linux gives for Helvetica, puts them high. The text
    that elides then clips sideways only, or it would cut off the descenders */
 @supports (text-box: trim-both cap alphabetic) {
-  #bar .name, .t, #state > *, #hint, #drop .ways > *, #exp .plug > span, #exp .hd { text-box: trim-both cap alphabetic; }
+  .t, #state > *, #hint, #drop .ways > *, #exp .plug > span, #exp .hd { text-box: trim-both cap alphabetic; }
   #pick { text-box: trim-both cap alphabetic; padding-block: calc(8px + (1lh - 1cap) / 2); }
   #hint, .t { overflow: clip visible; }
 }
@@ -290,25 +331,23 @@ body.preview #drop .close { display: block; }
 </style>
 </head>
 <body>
-<div id="stage">
-  <div id="bar">
-    <span class="name">BOX4</span>
+  <div class="sc-bar">
+    <button class="sc-id"></button>
     <div class="units" id="units"></div>
     <div id="display"><span class="dot"></span><span id="state"></span><span id="hint"></span><span id="note"></span></div>
-    <span id="update" hidden><button id="updateOpen" title="A newer Box4 is out. Opens its release page in your browser, to download it"><span class="t"></span></button><button id="updateSkip" title="Skip this version: no reminder until the next one">&times;</button></span>
-    <button class="btn" id="midiBtn" title="MIDI map: which MIDI control works each switch, knob and the expression pedal. Click a control there to learn a new one"><span class="ic"></span><span class="t">MIDI</span><span class="dot" title="Blinks when MIDI comes in"></span></button>
-    <button class="btn icon" id="setBtn" title="Settings"></button>
-    <div id="settings" hidden>
-      <div class="row"><div class="l"><b>Input</b><span>Auto: a signal on one side only, like a guitar on the left, plays on both. Stereo: left and right stay apart</span></div>
+    <span class="sc-update" id="update" hidden><button id="updateOpen"></button><button id="updateSkip" title="Skip this version: no reminder until the next one" aria-label="Skip this version">&times;</button></span>
+    <button class="sc-btn" id="midiBtn" title="MIDI map: which MIDI control works each switch, knob and the expression pedal. Click a control there to learn a new one"><span class="ic"></span><span class="t">MIDI</span><span class="dot" title="Blinks when MIDI comes in"></span></button>
+    <button class="sc-gear" id="setBtn"></button>
+    <div class="sc-menu" id="settings" hidden>
+      <div class="sc-row"><div><b>Input</b><span>Auto: a signal on one side only, like a guitar on the left, plays on both. Stereo: left and right stay apart</span></div>
         <div class="seg" id="inputSeg"><button><span class="t">Auto</span></button><button><span class="t">Stereo</span></button></div></div>
-      <div class="row"><div class="l"><b>Knob names</b><span>What each knob does in the selected model, or as printed on the pedal</span></div>
+      <div class="sc-row"><div><b>Knob names</b><span>What each knob does in the selected model, or as printed on the pedal</span></div>
         <div class="seg" id="namesSeg"><button><span class="t">Model</span></button><button><span class="t">Panel</span></button></div></div>
-      <div class="sep"></div>
-      <div class="mi" id="mapItem"><span class="ic"></span><span class="t">MIDI map</span><span class="k">switches, knobs, pedal</span></div>
-      <div class="mi" id="add"><span class="ic"></span><span class="t">Add firmware&hellip;</span><span class="k">.bin, .zip or a folder</span></div>
-      <div class="mi" id="factory"><span class="ic"></span><span class="t">Restore factory presets&hellip;</span><span class="k" id="factoryWhich"></span></div>
-      <div class="mi" id="about"><span class="ic"></span><span class="t">About Box4</span></div>
-      <div class="ver" id="ver"></div>
+      <div class="sc-sep"></div>
+      <button class="sc-item" id="mapItem"><span class="ic"></span><span class="t">MIDI map</span><span class="k">switches, knobs, pedal</span></button>
+      <button class="sc-item" id="add"><span class="ic"></span><span class="t">Add firmware&hellip;</span><span class="k">.bin, .zip or a folder</span></button>
+      <button class="sc-item" id="factory"><span class="ic"></span><span class="t">Restore factory presets&hellip;</span><span class="k" id="factoryWhich"></span></button>
+      <button class="sc-item" id="about"><span class="ic"></span><span class="t">About Box4</span></button>
     </div>
     <div id="coach" hidden>
       <b>Box4 takes MIDI</b>
@@ -316,6 +355,7 @@ body.preview #drop .close { display: block; }
       <div class="acts"><button class="btn" id="coachNo"><span class="t">Got it</span></button><button class="btn pri" id="coachGo"><span class="t">Show MIDI map</span></button></div>
     </div>
   </div>
+<div id="stage">
   <div id="main">
   <div id="banner"><span>Click a switch, knob or the treadle, then press or move the control on your MIDI device. Right-click for more</span>
     <button class="btn" id="mapReset"><span class="t">Reset to defaults</span></button><button class="btn done" id="mapDone"><span class="t">Done</span></button></div>
@@ -351,24 +391,76 @@ body.preview #drop .close { display: block; }
     <p>The panel stays as it is, and the other pedals keep their presets.</p>
     <div class="acts"><button class="btn" id="confirmNo"><span class="t">Cancel</span></button><button class="btn pri" id="confirmGo"><span class="t">Restore</span></button></div>
   </div></div>
-  <div id="legal"><div class="box">
-    <button class="close" id="legalclose" title="Close">&times;</button>
-    <b>BOX4</b>
-    <p>Runs the original firmware of a pedal you own. No firmware is included or downloaded.</p>
-    <p>Copyright &copy; 2026 Patrick Demichiel. This is free software: you may use, change and share it under the
-    GNU Affero General Public License, version 3. It comes with NO WARRANTY. The licences of all its parts are in
-    the <i>licenses</i> folder of the download.</p>
-    <p class="src">Source code: https://github.com/60cycle/box4</p>
-    <p class="small">Line 6, DL4, MM4 and FM4 are trademarks of Yamaha Guitar Group, Inc., named here only to say
-    which firmware Box4 runs. Box4 is an independent project, not affiliated with or endorsed by Yamaha Guitar Group
-    or Line 6. VST is a registered trademark of Steinberg Media Technologies GmbH.</p>
-  </div></div>
 </div>
 <div id="menu" hidden></div>
 <div id="tip"></div>
 
 <script>
 "use strict";
+// 60 Cycle family: begin. The same block in redbean, echodock and box4: change it in one, copy it to the others.
+// family(p) fills the bar's name, opens the menu from the gear, and builds the About panel. p is the product's own part:
+// {id, firmware() (text or ""), pitch, notes: [legal paragraphs], open(link id, url), onMenu()}. The host opens the links
+// by their id (plugin/Source/FamilyLinks.h, the same file in all three) and sends the version: version(v)
+const FAMILY = {
+  redbean: { name: "Redbean", what: "PODxt guitar amp modeler", art: `<path d="M12 4.5c5.5 0 9.5 2 10 6.6.4 4.2-2 8.4-5.2 8.4-1.900 0-3-1.300-4.800-1.300s-2.900 1.300-4.800 1.300C4 19.500 1.600 15.300 2 11.100 2.500 6.500 6.500 4.500 12 4.500z" fill="#a81c2e"/><path d="M12 9.200c3.300 0 5.400.6 5.400 2.800s-2.100 2.800-5.400 2.800-5.400-.6-5.400-2.800 2.100-2.800 5.400-2.800z" fill="#141415"/><rect x="9" y="10.700" width="6" height="2.600" rx=".4" fill="#e58a2c"/>` },
+  echodock: { name: "Echo Dock", what: "Echo Park delay", art: `<rect x="4" y="2" width="16" height="20" rx="2" fill="#c6bfb1"/><rect x="5.500" y="3.500" width="13" height="8" rx=".8" fill="#2f7d3f"/><circle cx="8.600" cy="7.500" r="1.700" fill="#141415"/><circle cx="15.400" cy="7.500" r="1.700" fill="#141415"/><rect x="5.500" y="13" width="13" height="7.500" rx=".8" fill="#27282b"/><path d="M8 15.300h8M8 18.200h8" stroke="#55575c" stroke-width="1"/>` },
+  box4: { name: "Box4", what: "DL4, MM4 and FM4 stompboxes", art: `<rect x="1.500" y="5" width="21" height="14" rx="2" fill="#3d7a3a"/><path d="M8.500 5h7v14h-7z" fill="#2f5f9c"/><path d="M15.500 5h5a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-5z" fill="#6b3f8e"/><circle cx="6" cy="9.300" r="1.900" fill="#141415"/><path d="M11 9.300h8.500" stroke="#f3f1ea" stroke-width="1.400" stroke-dasharray="1.400 1.800"/><g fill="#d8d6cf"><circle cx="5" cy="15" r="1.400"/><circle cx="9.700" cy="15" r="1.400"/><circle cx="14.400" cy="15" r="1.400"/><circle cx="19.100" cy="15" r="1.400"/></g>` },
+};
+function family(p) {
+  const one = (s) => document.querySelector(s), me = FAMILY[p.id], org = "https://github.com/60cycle", repo = `${org}/${p.id}`;
+  const art = (id) => `<svg viewBox="0 0 24 24" aria-hidden="true">${FAMILY[id].art}</svg>`;
+  const LINKS = { site: repo, releases: `${repo}/releases`, issues: `${repo}/issues`, org, kofi: "https://ko-fi.com/patrickiel",
+    ...Object.fromEntries(Object.keys(FAMILY).map((id) => [id, `${org}/${id}`])) };
+  one(".sc-id").innerHTML = `${art(p.id)}<span>${me.name}</span>`;
+  one(".sc-id").title = `About ${me.name}`;
+  const gear = one(".sc-gear"), menu = one(".sc-menu");
+  gear.title = "Settings";
+  gear.setAttribute("aria-label", "Settings");
+  gear.innerHTML = `<svg viewBox="0 0 24 24" fill="currentColor" fill-rule="evenodd" aria-hidden="true"><path d="M10 2h4l.6 2.700 1.900.8 2.300-1.500 2.800 2.800-1.500 2.300.8 1.900L23.500 11v3l-2.600.8-.8 1.900 1.500 2.300-2.800 2.800-2.300-1.500-1.900.8L14 23h-4l-.6-2.700-1.900-.8-2.300 1.500-2.800-2.800 1.500-2.300-.8-1.900L.5 14v-3l2.600-.8.8-1.900L2.400 6l2.800-2.800 2.300 1.500 1.900-.8zM12 8.500a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg>`;
+  const about = document.createElement("div");
+  about.className = "sc-about";
+  about.hidden = true;
+  const row = (id, name, shown, cls = "") => `<button data-link="${id}" class="${cls}">${name}<span>${shown}</span></button>`;
+  about.innerHTML = `<div class="sc-card" role="dialog" aria-modal="true" aria-label="About ${me.name}"><button class="sc-close" aria-label="Close">&times;</button>
+    <div class="sc-cols"><div>
+      <div class="sc-prod">${art(p.id)}<div><b>${me.name}</b><span class="sc-ver"></span></div></div>
+      <p>${p.pitch}</p>
+      <div class="sc-links">${row("site", "Project and source code", `60cycle/${p.id}`)}${row("releases", "What's new", "Releases")}${row("issues", "Report a bug", "Issues")}</div>
+    </div><div>
+      <svg class="sc-logo" viewBox="0 0 371.41 66" fill="#e1dace" role="img" aria-label="60 Cycle"><path d="M5 18h42l-1 4H5zm-5 8h45l-1 4H0zm9 8h34l-1 4H9zM331.41 18h35v4h-36zm-2 8h42v4h-43zm-2 8h35v4h-36z"/><g transform="translate(61 3) skewX(-12)" fill-rule="evenodd"><path d="M0 28.5a17.5 17.5 0 1 0 35 0a17.5 17.5 0 1 0 -35 0zM9 28.5a8.5 8.5 0 1 0 17 0a8.5 8.5 0 1 0 -17 0z"/><path d="M21 0H33.63L11.44 22.54L5.03 16.22z"/><path d="M41 23a17 23 0 1 0 34 0a17 23 0 1 0-34 0zM50 23a8 14 0 1 0 16 0a8 14 0 1 0-16 0z"/><path d="M129.62 8.22A23 23 0 1 0 129.62 37.78L122.34 31.68A13.5 13.5 0 1 1 122.34 14.32z"/><path d="M135.62 12h10l8.500 22L159.62 12h10L152.62 60h-10l5.500-14z"/><path d="M204.41 17.43A18 18 0 1 0 204.41 40.57L197.9 35.11A9.5 9.5 0 1 1 197.9 22.89z"/><path d="M210.41 0h9v46h-9z"/><path d="M261.16 32H234.41a9.5 9.5 0 0 0 16.28 3.11l6.51 5.46A18 18 0 1 1 261.16 32zM234.79 25a9.5 9.5 0 0 1 17.24 0z"/></g></svg>
+      <div class="sc-links fam">${Object.entries(FAMILY).map(([id, f]) => `<button data-link="${id}" ${id === p.id ? `aria-current="true"` : ""}>${art(id)}<div>${f.name}<small>${f.what}</small></div>${id === p.id ? "<span>This one</span>" : ""}</button>`).join("")}</div>
+      <div class="sc-links">${row("org", "More from 60 Cycle", "github.com/60cycle")}${row("kofi", "Support on Ko-fi", "ko-fi.com/patrickiel", "lit")}</div>
+    </div></div>
+    <div class="sc-legal"><p>Copyright &copy; 2026 Patrick Demichiel. Free software: you may use, change and share it under the GNU Affero General Public License, version 3. It comes with NO WARRANTY.</p>${p.notes.map((n) => `<p>${n}</p>`).join("")}</div></div>`;
+  document.body.appendChild(about);
+  let version = "";
+  const api = {
+    version(v) { version = v; },
+    menu(on) { menu.hidden = !on; gear.classList.toggle("on", on); if (on) p.onMenu?.(); },
+    about(on) {
+      api.menu(false);
+      about.hidden = !on;
+      const fw = p.firmware();
+      one(".sc-ver").textContent = (version ? `Version ${version}` : "Preview") + (fw ? ` \u00b7 ${fw}` : "");
+      if (on) one(".sc-close").focus({ focusVisible: false }); else gear.focus({ focusVisible: false });
+    },
+  };
+  gear.addEventListener("click", () => api.menu(menu.hidden));
+  one(".sc-id").addEventListener("click", () => api.about(true));
+  one("#about").addEventListener("click", () => api.about(true));
+  one(".sc-close").addEventListener("click", () => api.about(false));
+  about.addEventListener("pointerdown", (e) => { if (e.target === about) api.about(false); });
+  about.addEventListener("click", (e) => { const b = e.target.closest("[data-link]:not([aria-current])"); if (b) p.open(b.dataset.link, LINKS[b.dataset.link]); });
+  addEventListener("pointerdown", (e) => { if (!e.target.closest(".sc-menu, .sc-gear")) api.menu(false); }, true);
+  addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || (about.hidden && menu.hidden)) return;
+    e.stopImmediatePropagation();
+    if (!about.hidden) api.about(false); else api.menu(false);
+  }, true);
+  if (!window.__JUCE__) { const q = new URLSearchParams(location.search); if (q.has("about")) api.about(true); if (q.has("menu")) api.menu(true); }	// preview
+  return api;
+}
+// 60 Cycle family: end
 // Model order = selector position (dumps/NOTES.md). Plain descriptions of an effect are used as they are;
 // where the vendor's own name or label is a coined one, a neutral name stands in its place.
 // Knobs that pick one of a few settings, per model: the ranges of the firmware's knob value (0..63, the ADC reading >> 2)
@@ -531,13 +623,11 @@ const T_EXPR = 4, T_KNOB = 5;	// MIDI targets: 0-3 the switches
 const $ = (q) => document.querySelector(q);
 const ICON = {
   midi: `<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="6.8" cy="12.5" r="1.5"/><circle cx="17.2" cy="12.5" r="1.5"/><circle cx="8.3" cy="8.2" r="1.5"/><circle cx="15.7" cy="8.2" r="1.5"/><circle cx="12" cy="6.6" r="1.5"/><rect x="10.5" y="17" width="3" height="2.2" rx=".5"/></svg>`,
-  sliders: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h9M19 6h1M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="16" cy="6" r="2.4"/><circle cx="9" cy="12" r="2.4"/><circle cx="17" cy="18" r="2.4"/></svg>`,
   plus: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>`,
   reset: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12a8 8 0 1 0 2.4-5.7"/><path d="M4 4v5h5"/></svg>`,
   info: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9.5"/><path d="M12 11v6M12 7.5v.01"/></svg>`,
 };
 for (const [sel, icon] of [["#midiBtn .ic", "midi"], ["#mapItem .ic", "midi"], ["#add .ic", "plus"], ["#factory .ic", "reset"], ["#about .ic", "info"]]) $(sel).outerHTML = ICON[icon];
-$("#setBtn").innerHTML = ICON.sliders;
 
 // ---------------------------------------------------------------- host bridge
 // UI -> host: event "box4" {type: param {id, value}, gesture {id, begin}, model {value}, switch {index, down},
@@ -545,7 +635,7 @@ $("#setBtn").innerHTML = ICON.sliders;
 //   pedal {value: plugged in}, expression {value 0 heel .. 1 toe; plugs the pedal in}, exprGesture {begin},
 //   learn {target, -1 to stop}, learnDone {} (the pedal's range is learned), forget {target}, latching {target, value},
 //   invert {target, value}, fullRange {target}, midiDefaults {}, factoryPresets {} (the selected pedal's), midiTipDone {} (the MIDI tip need not show again),
-//   openUpdate {}, skipUpdate {}}
+//   openUpdate {}, skipUpdate {}, openLink {id} (About)}
 // Host -> UI: event "box4" {fn, args} -> window.box4[fn](...args)
 const bridge = (() => {
   const j = window.__JUCE__;
@@ -734,7 +824,6 @@ function buildUnits() {
   });
   $("#factoryWhich").textContent = `${UNITS[S.unit].label} ${presetNames()}`;
   $("#factory").classList.toggle("off", $("#pedal").classList.contains("empty"));
-  $("#ver").textContent = S.versions[S.unit] ? `${UNITS[S.unit].label} firmware ${S.versions[S.unit]}` : "";
 }
 
 // ---------------------------------------------------------------- state -> view
@@ -1019,12 +1108,8 @@ $("#mapItem").addEventListener("click", () => { showSettings(false); setMapping(
 $("#mapDone").addEventListener("click", () => setMapping(false));
 $("#mapReset").addEventListener("click", () => bridge.send("midiDefaults"));
 function showSettings(on) {
-  $("#settings").hidden = !on;
-  $("#setBtn").classList.toggle("on", on);
-  if (on) hideCoach();
+  sc.menu(on);
 }
-$("#setBtn").addEventListener("click", () => showSettings($("#settings").hidden));
-addEventListener("pointerdown", (e) => { if (!e.target.closest("#settings, #setBtn")) showSettings(false); }, true);
 // The pointer to MIDI: the plugin says whether it is still to be shown; it is not over an empty pedal, and once
 // answered (either button, or opening the map or the settings) it is gone for good
 let coachWanted = false;
@@ -1104,14 +1189,10 @@ addEventListener("drop", (e) => {
 });
 
 // ---------------------------------------------------------------- about
-(() => {
-  const box = $("#legal");
-  const show = (on) => box.classList.toggle("open", on);
-  $("#about").addEventListener("click", () => { showSettings(false); show(true); });
-  $("#legalclose").addEventListener("click", () => show(false));
-  box.addEventListener("pointerdown", (e) => { if (e.target === box) show(false); });
-  addEventListener("keydown", (e) => { if (e.key === "Escape") show(false); });
-})();
+const sc = family({ id: "box4", firmware: () => S.versions[S.unit] ? `${UNITS[S.unit].label} firmware ${S.versions[S.unit]}` : "",
+  pitch: "Runs the original firmware of three classic 4-button stompboxes. It doesn't model the sound: it runs the pedal's own program.",
+  notes: ["No firmware is included or downloaded: you add the image read from your own pedal's EPROM chip.", "Line 6, DL4, MM4 and FM4 are trademarks of Yamaha Guitar Group, Inc., named here only to say which firmware Box4 runs. Box4 is an independent project, not affiliated with, endorsed or sponsored by Yamaha Guitar Group or Line 6. VST is a registered trademark of Steinberg Media Technologies GmbH."],
+  open: (id, url) => bridge.live ? bridge.send("openLink", { id }) : window.open(url, "_blank", "noopener"), onMenu: hideCoach });
 
 // ---------------------------------------------------------------- host -> UI
 let noteTimer = 0;
@@ -1189,10 +1270,11 @@ window.box4 = {
     if (text) showNote(`${targetName(t)}: ${text}`, 4000);
   },
   // the version of a newer release, or "" for none
-  setUpdate: (version) => { $("#update").hidden = !version; $("#updateOpen .t").textContent = version ? `Update ${version}` : ""; },
+  setUpdate: (version) => { $("#update").hidden = !version; $("#updateOpen").textContent = version ? `Update ${version}` : ""; },
   // MIDI came in (any message, while the window is open)
   midiActivity: () => { const d = $("#midiBtn .dot"); d.classList.add("flash"); clearTimeout(d.timer); d.timer = setTimeout(() => d.classList.remove("flash"), 120); },
   // the pointer to MIDI, shown until it is answered once (kept by the plugin for every instance)
+  setVersion: (v) => sc.version(v),
   setMidiTip: (show) => { coachWanted = !!show; renderCoach(); },
 };
 $("#updateOpen").addEventListener("click", () => bridge.live ? bridge.send("openUpdate") : showNote("preview: the plugin opens the release page here", 3000));
@@ -1202,9 +1284,10 @@ if (bridge.live && window.__JUCE__.backend.addEventListener)
 
 // ---------------------------------------------------------------- scaling and boot
 // the size each layout lays out at, with a margin round it (the plugin's window sizes are in WebEditor.cpp)
-const LAYOUTS = { wide: [1152, 642], narrow: [872, 792] };
+const BAR = 44;		// over them, always at its own size (--sc-bar)
+const LAYOUTS = { wide: [1152, 578], narrow: [872, 728] };
 function fit() {
-  const scale = ([w, h]) => Math.min(innerWidth / w, innerHeight / h);
+  const scale = ([w, h]) => Math.min(innerWidth / w, (innerHeight - BAR) / h);
   const narrow = scale(LAYOUTS.narrow) > scale(LAYOUTS.wide);
   const s = scale(narrow ? LAYOUTS.narrow : LAYOUTS.wide);
   if (document.body.classList.contains("narrow") !== narrow) document.body.classList.toggle("narrow", narrow);
@@ -1229,7 +1312,7 @@ if (!bridge.live) {
   if (q.has("map")) setMapping(true);
   if (q.has("settings")) showSettings(true);
   document.body.classList.add("preview");
-  if (q.has("about")) $("#legal").classList.add("open");
+  if (q.has("about")) sc.about(true);
   if (q.has("update")) window.box4.setUpdate("9.9.9");
   if (!q.has("demo")) setInterval(() => window.box4.midiActivity(), 2600);	// MIDI light, as if a controller were sending
   $("#dropclose").addEventListener("click", () => $("#pedal").classList.remove("empty"));
