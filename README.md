@@ -144,6 +144,10 @@ Box4 tells you when a newer version is out: *Update x.y.z* appears in the bar at
 
 To find out, Box4 asks GitHub for the latest release, at most once a day and only while its window is open. The request contains nothing but the installed version. What it found is kept in `update.json`, in the folder that holds `roms`. To turn the check off, put `"check": false` in that file, for example `{ "check": false }`. On Linux the check needs libcurl, which nearly every system has; without it there is no check.
 
+## The note about Ko-fi
+
+Box4 is free. Once you have used it on 7 different days, a small note in the corner asks if you'd like to support it on Ko-fi. It comes at most once in 30 days and 3 times in all, and never again after *No thanks* or a visit to Ko-fi. Redbean and Echo Dock share the count and your answer, so you aren't asked by each of them. They are kept in `support.json`, in the folder `60 Cycle` in your application data folder, and nothing is sent anywhere. To turn the note off beforehand, put `{ "ask": false }` in that file.
+
 ## Limits
 
 - One instance takes about a twentieth of one core of a current desktop processor, because it runs two emulated processors in real time. Changing the model takes about a millisecond more for a moment; at very small buffer sizes (64 samples) on a slow machine that can be heard as a click.

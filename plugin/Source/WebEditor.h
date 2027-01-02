@@ -1,7 +1,7 @@
 #pragma once
 // The editor as the HTML page in ui/index.html, shown in a JUCE 8 WebView. The bridge contract is in the
 // page's script: UI → host events "box4" {type: param|gesture|model|input|switch|pedal|expression|exprGesture|learn|
-// forget|latching|invert|fullRange|learnDone|midiDefaults|unit|addRoms|romData|romDone|openUpdate|skipUpdate|openLink},
+// forget|latching|invert|fullRange|learnDone|midiDefaults|unit|addRoms|romData|romDone|openUpdate|skipUpdate|openLink|noSupport},
 // host → UI events "box4" {fn, args} calling window.box4.<fn>(...args).
 
 #include <array>
@@ -12,6 +12,7 @@
 #include <juce_gui_extra/juce_gui_extra.h>
 
 #include "PluginProcessor.h"
+#include "SupportNote.h"
 #include "UpdateCheck.h"
 
 class Fw4WebEditor : public juce::AudioProcessorEditor, public juce::FileDragAndDropTarget, private juce::Timer
@@ -86,6 +87,7 @@ private:
 
 	juce::SharedResourcePointer<UpdateCheck> m_updates;	// one for all windows of this process
 	uint32_t m_updateSerial = ~0u;				// the update state the page shows
+	SupportNote m_support;
 
 	JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(Fw4WebEditor)
 };
